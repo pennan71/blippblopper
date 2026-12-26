@@ -6,7 +6,6 @@ It was created by Jason of the demoscene group The Knight Team/Unit Seventeen an
 The tracker was never finalized. Latest known version is 0.89.
 
 ## Technical features
-
 * Audio channels:
   Uses the Atari ST's built-in sound chip (YM2149) with three channels, paired with support for digidrums (sampled drum sounds) via DMA on the Atari STe without loading the CPU.
 * Instrument editor:
@@ -14,10 +13,16 @@ The tracker was never finalized. Latest known version is 0.89.
 * Versions:
   Released in several versions in 1991, with v0.73, v0.79, and v0.89 being the best known. Song files from the older versions are not compatible with v0.89.
 
-# Source Code
+# Run
+Run the application on real hardware (Atari ST or STe) or in an emulator.
 
-Written in Motorola 68000 assembler for Atari ST and STe. Compiled with Turbo Assembler.
-The source code is unfortunately lost and not available. Archived diskettes were stolen from a (physical) storage room long ago.
+It is also possible to [run in a web browser](https://habib256.github.io/neost/?machine=ste&mem=1m&mono=0&rom=etos256us.img&profile=1040ste&hd=https://raw.githubusercontent.com/pennan71/blippblopper4neost/main/blipp89c.zip&boot=c:\blipp89c.prg) using [NeoST](https://github.com/habib256/neost).
+
+
+# Source Code
+The application was written in Motorola 68000 assembler for Atari ST and STe and compiled with Turbo Assembler.
+
+The source code was unfortunately lost and is not available. Archived diskettes were stolen from a (physical) storage room long ago.
 
 # Screenshots
 <img width="640" height="400" alt="neost-20261226-153940" src="https://github.com/user-attachments/assets/110d39ea-9059-468f-a02d-0994d73b7d24" />
