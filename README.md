@@ -3,7 +3,9 @@ The Blipp Blopper is a classic tracker and chiptune program (music editor) relea
 
 It was created by Jason of the demoscene group The Knight Team/Unit Seventeen and was used to compose electronic chip music in the 1990s demoscene.
 
-The tracker was never finalized. Latest known version is 0.89.
+The tracker was never finished. The sound editor and file compressed format was never completed.
+
+Latest known version is 0.89.
 
 ## Technical features
 * Audio channels:
@@ -11,18 +13,25 @@ The tracker was never finalized. Latest known version is 0.89.
 * Instrument editor:
   Includes a built-in editor for creating and tweaking chip instruments.
 * Versions:
-  Released in several versions in 1991, with v0.73, v0.79, and v0.89 being the best known. Song files from the older versions are not compatible with v0.89.
+  Released in several versions in 1991, with 0.73, 0.79, and 0.89 being the best known. Song files from the older versions are not compatible with 0.89.
 
 # Run
 Run the application on real hardware (Atari ST or STe) or in an emulator.
 
 It is also possible to [run in a web browser](https://habib256.github.io/neost/?machine=ste&mem=1m&mono=0&rom=etos256us.img&profile=1040ste&hd=https://raw.githubusercontent.com/pennan71/blippblopper4neost/main/blipp89c.zip&boot=c:\blipp89c.prg) using [NeoST](https://github.com/habib256/neost).
 
-
 # Source Code
 The application was written in Motorola 68000 assembler for Atari ST and STe and compiled with Turbo Assembler.
 
-The source code was unfortunately lost and is not available. Archived diskettes were stolen from a (physical) storage room long ago.
+The original source code was unfortunately lost and is not available. Archived diskettes were stolen from a (physical) storage room long ago.
+
+Sice the original source was lost, `blipp89c.prg` found in Internet archives has been disassembled with Claude to source code with descriptive labels and data extracted to files.
+
+This source code can be compiled using [vasm](https://sun.hasenbraten.de/vasm/):
+
+```bat
+vasmm68k_mot -m68000 -Ftos -nosym -o bin\tracker.prg src\tracker.s
+```
 
 # Screenshots
 **Main Screen**
