@@ -3471,21 +3471,12 @@ btn_stop:			; $030ea
 	bsr.s	stop_playback
 	bra.w	main_loop
 
+; STOP when already stopped: silence the three voices and the sample channel.
 silence_all_channels:			; $03108
-	lea	row_buffer,a1
-	move.b	#0,(a1)+
-	move.b	#$20,(a1)+
-	move.b	#0,(a1)+
-	move.b	#0,(a1)+
-	move.b	#0,(a1)+
-	move.b	#$20,(a1)+
-	move.b	#0,(a1)+
-	move.b	#0,(a1)+
-	move.b	#0,(a1)+
-	move.b	#$20,(a1)+
-	move.b	#0,(a1)+
-	move.b	#0,(a1)+
-	move.b	#0,(a1)+
+	jsr	player_entry_silence
+	tst.b	machine_type
+	beq.w	main_loop		; a plain ST has no DMA sound registers
+	move.b	#0,DMASND_CONTROL.w
 	bra.w	main_loop
 
 stop_playback_unless_sound_editor:			; $03146
@@ -10179,12 +10170,26 @@ fxa_glide:			; $36efe
 	move.w	d0,V_GLIDE(a6)
 	rts
 
+; Silence the three voices until they get a new sound. The sound chip is updated at
+; the next call to player_play_row or player_replay.
 player_silence:			; $36f16
-	lea	psg_registers(pc),a1
-	move.b	#0,$22(a1)
-	move.b	#0,$26(a1)
-	move.b	#0,$2a(a1)
+	lea	silent_volume_envelope(pc),a1
+	lea	voice_1(pc),a6
+	move.l	a1,(a6)
+	move.b	#0,V_VOL_COUNT(a6)
+	move.b	#0,V_VOLUME(a6)
+	lea	voice_2(pc),a6
+	move.l	a1,(a6)
+	move.b	#0,V_VOL_COUNT(a6)
+	move.b	#0,V_VOLUME(a6)
+	lea	voice_3(pc),a6
+	move.l	a1,(a6)
+	move.b	#0,V_VOL_COUNT(a6)
+	move.b	#0,V_VOLUME(a6)
 	rts
+
+silent_volume_envelope:
+	dc.b	0,$ff
 
 ; Combine period, volume and noise from the three voices into the PSG registers.
 player_build_psg_registers:			; $36f2e
