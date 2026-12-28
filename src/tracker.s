@@ -291,6 +291,7 @@ init_program:			; $001b6
 	bsr.w	draw_pattern
 	bsr.w	draw_edit_cursor
 	move.b	#1,save_enabled
+	bsr.w	wait_keys_released
 	bsr.w	save_system_state
 	bsr.w	install_reset_handler
 	bsr.w	install_interrupts
@@ -353,11 +354,6 @@ main_loop_end:			; $002e0
 
 ; Zone in zones_quit: (106,53)-(138,63)
 quit_program:			; $002e4
-	btst	#0,IKBD_CONTROL.w
-	beq.s	quit_program_again
-	move.b	IKBD_CONTROL.w,d0
-	bra.s	quit_program
-
 quit_program_again:			; $002f2
 	bsr.w	restore_system_state
 	movem.l	saved_palette,d0-d7
@@ -949,6 +945,7 @@ install_interrupts:			; $00a9c
 	move.l	#txt_err_unknown,(a0)+
 	dbra	d0,.loop
 	move.l	#exc_spurious,VEC_SPURIOUS.w
+	bsr.w	ikbd_mouse_on
 	move.w	#$2300,sr
 	rts
 
@@ -973,6 +970,7 @@ save_system_state:			; $00b5a
 
 restore_system_state:			; $00bc0
 	move.w	#$2700,sr
+	bsr.w	ikbd_quiet
 	move.b	saved_mfp_iera,MFP_IERA.w
 	move.b	saved_mfp_ierb,MFP_IERB.w
 	move.b	saved_mfp_imra,MFP_IMRA.w
@@ -990,7 +988,77 @@ restore_system_state:			; $00bc0
 	move.l	(a0)+,(a1)+
 	dbra	d0,.loop
 	move.w	#1,vblsem.w
+	bsr.w	ikbd_mouse_on
 	move.w	#$2300,sr
+	rts
+
+; Send one command byte to the keyboard processor. In: d0.b = command
+ikbd_send:
+	btst	#1,IKBD_CONTROL.w
+	beq.s	ikbd_send
+	move.b	d0,IKBD_DATA.w
+	rts
+
+; Turn relative mouse reports on again. The next mouse byte is a packet header.
+ikbd_mouse_on:
+	moveq	#$08,d0
+	bra.s	ikbd_send
+
+; Turn mouse reports off and throw away bytes until the line has been silent for
+; about 20 ms, so that no half mouse packet is left. Call with interrupts off.
+ikbd_quiet:
+	moveq	#$12,d0
+	bsr.s	ikbd_send
+	moveq	#63,d1			; give up after 64 bytes
+.next_byte:
+	move.w	#4000,d0
+.wait:
+	btst	#0,IKBD_CONTROL.w
+	bne.s	.got_byte
+	dbra	d0,.wait
+	rts
+.got_byte:
+	move.b	IKBD_DATA.w,d0
+	dbra	d1,.next_byte
+	rts
+
+; Call while TOS still owns the keyboard. Turns mouse reports off and waits until
+; no key is held down, so that TOS sees the release and stops its key repeat.
+; A held key gives a new character within the repeat delay.
+wait_keys_released:
+	movem.l	d0-d4/a0-a2,-(sp)
+	moveq	#$12,d0
+	bsr.s	ikbd_send
+	move.w	#-1,-(sp)
+	move.w	#-1,-(sp)
+	move.w	#$23,-(sp)
+	trap	#$e		; XBIOS Kbrate (read only)
+	addq.l	#6,sp
+	moveq	#0,d4
+	move.w	d0,d4
+	lsr.w	#8,d4			; delay before the first repeat, 50 Hz ticks
+	addq.w	#3,d4
+	lsl.w	#2,d4			; as 200 Hz ticks
+.restart:
+	move.l	hz_200.w,d3
+.wait:
+	move.w	#2,-(sp)
+	move.w	#1,-(sp)
+	trap	#$d		; BIOS Bconstat
+	addq.l	#4,sp
+	tst.w	d0
+	beq.s	.no_key
+	move.w	#2,-(sp)
+	move.w	#2,-(sp)
+	trap	#$d		; BIOS Bconin
+	addq.l	#4,sp
+	bra.s	.restart
+.no_key:
+	move.l	hz_200.w,d0
+	sub.l	d3,d0
+	cmp.l	d4,d0
+	bcs.s	.wait
+	movem.l	(sp)+,d0-d4/a0-a2
 	rts
 
 ; Make the program survive a reset (resvector/resvalid).
@@ -4190,17 +4258,9 @@ txt_default_filename:			; $03d0b
 file_selector:			; $03d18
 	move.l	a0,file_selector_title_ptr
 	bsr.w	restore_system_state
-	move.w	sr,-(sp)
-	move.w	#$2700,sr
 	move.l	#$8080000,PSG_SELECT.w
 	move.l	#$9090000,PSG_SELECT.w
 	move.l	#$a0a0000,PSG_SELECT.w
-.repeat1:
-	btst	#0,IKBD_CONTROL.w
-	beq.s	.skip1
-	move.b	IKBD_DATA.w,d0
-	bra.s	.repeat1
-.skip1:
 	move.b	#0,mouse_buttons
 	move.l	screen_address,a0
 	lea	screen_backup_buffer,a1
@@ -4208,7 +4268,6 @@ file_selector:			; $03d18
 .loop1:
 	move.l	(a0)+,(a1)+
 	dbra	d0,.loop1
-	move.w	(sp)+,sr
 	move.w	saved_resolution,-(sp)
 	move.l	saved_physbase,-(sp)
 	move.l	saved_logbase,-(sp)
@@ -4283,6 +4342,7 @@ file_selector:			; $03d18
 	move.w	#$ffff,PALETTE_0.w
 .skip5:
 	dc.w	$a00a		; Line-A: hide mouse
+	bsr.w	wait_keys_released
 	move.w	#0,-(sp)
 	move.l	screen_address,-(sp)
 	move.l	screen_address,-(sp)
