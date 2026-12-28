@@ -156,7 +156,7 @@ The names come from the program. The data column comes from the player code. **[
 | `5` | Double note | Number of frames to play one octave higher | Yes |
 | `6` | Not used yet | | No |
 | `7` | Buzz bass #1 | Envelope period. With `00`, the editor fills in a value that fits the note | Yes |
-| `8` | Buzz bass #2 | Same as `7`, but starts with tone and noise off | Yes |
+| `8` | Buzz bass #2 | Same as `7`. Meant to play without the tone, but the tone comes back at once when a sound starts | Partly |
 | `9` | ST drums | | No |
 | `A` | Not used yet | An unfinished glide in the player | Partly |
 | `B` | Not used yet | | No |
@@ -165,7 +165,9 @@ The names come from the program. The data column comes from the player code. **[
 | `E` | Not used yet | | No |
 | `F` | Tempo | Frames per row. Lower is faster, and 4 is the start value | Yes |
 
-The program marks vibrato and buzz bass #2 with `*` (unfinished), but the player has code for both.
+The program marks vibrato and buzz bass #2 with `*` (unfinished). The player has code for both, but both have bugs.
+
+For buzz bass, use velocity `F`. A lower velocity turns off the hardware envelope that makes the sound.
 
 ## Samples on channel 4
 
