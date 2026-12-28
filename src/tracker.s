@@ -155,6 +155,7 @@ PLAY_PATTERN	equ	3
 MACHINE_ST	equ	0
 MACHINE_STE	equ	1
 MACHINE_TT	equ	2
+MACHINE_FALCON	equ	3
 
 ; --- Sizes ---
 PATTERN_SIZE	equ	$340
@@ -201,22 +202,31 @@ startup:			; $0002c
 	move.l	p_cookies.l,a0
 	move.w	#$31,d0
 
-; Look for the _MCH cookie. Only the exact value $20000 is tested (= TT).
+; Look for the _MCH cookie. The list ends with an entry whose name is 0.
 find_mch_cookie:			; $00082
-	cmpi.l	#$5f4d4348,(a0)+	; "_MCH"
+	move.l	(a0)+,d1
+	beq.s	detect_machine_by_rom
+	cmpi.l	#$5f4d4348,d1	; "_MCH"
 	beq.s	check_mch_value
 	addq.l	#4,a0
 	dbra	d0,find_mch_cookie
 	bra.s	detect_machine_by_rom
 
+; The high word of the cookie is the machine: 0 = ST, 1 = STE and Mega STE, 2 = TT,
+; 3 = Falcon. Higher values are clones, which may lack DMA sound: treat them as an ST.
 check_mch_value:			; $00092
-	cmpi.l	#$20000,(a0)
-	bne.s	detect_machine_by_rom
-	move.b	#MACHINE_TT,machine_type
+	move.w	(a0),d0
+	beq.s	machine_is_st
+	cmpi.w	#MACHINE_FALCON,d0
+	bhi.s	machine_is_st
+	move.b	d0,machine_type
 	move.l	#ste_raster_bars,first_raster_bar_handler
-	bra.w	init_system
+	cmpi.w	#MACHINE_TT,d0
+	beq.w	init_system
+	bra.s	check_resolution
 
-; No usable cookie: a ROM at $FCxxxx means a plain ST, otherwise assume an STE.
+; No _MCH cookie: a ROM at $FCxxxx means a plain ST, otherwise assume an STE.
+; TOS 2.06 always makes the cookie, so an ST with that ROM does not end up here.
 detect_machine_by_rom:			; $000b0
 	cmpi.w	#$fc,RESET_PC.w
 	beq.s	machine_is_st
@@ -1141,6 +1151,8 @@ reset_occurred:			; $00d83
 restart_after_reset:			; $00d84
 	movem.l	black_palette,d0-d7
 	movem.l	d0-d7,PALETTE_0.w
+	tst.b	machine_type
+	beq.s	.no_microwire		; a plain ST has no Microwire
 	move.w	#$7ff,MICROWIRE_MASK.w
 	move.w	#$4e8,d0
 	bsr.w	write_microwire
@@ -1153,6 +1165,7 @@ restart_after_reset:			; $00d84
 	move.w	#$446,d0
 	bsr.w	write_microwire
 	move.w	#$401,d0
+.no_microwire:
 	bsr.w	init_screen
 	bsr.w	install_interrupts
 	bra.w	open_quit_window
@@ -2988,13 +3001,17 @@ draw_channel_icon:			; $02904
 	bsr.w	draw_mouse
 	bra.w	main_loop
 
+; Plain ST: channel 4 is always off. Called every time the main screen is drawn.
 disable_channel_4:			; $02938
-	bchg	#3,channel_enable_mask
 	bsr.w	hide_mouse
+	bclr	#3,channel_enable_mask
+	beq.s	.draw			; already off, only draw the icon
 	move.l	channel_4_icon_other,a0
 	move.l	channel_4_icon_current,a1
 	move.l	a0,channel_4_icon_current
 	move.l	a1,channel_4_icon_other
+.draw:
+	move.l	channel_4_icon_current,a0
 	move.l	screen_address,a1
 	adda.l	#$4b88,a1
 	move.w	#$b,d2
@@ -3210,6 +3227,12 @@ draw_main_texts:			; $02c46
 	bsr.w	print_at
 	bra.s	.exit
 .skip1:
+	cmpi.b	#MACHINE_FALCON,machine_type
+	bne.s	.skip3
+	lea	txt_machine_falcon,a0
+	bsr.w	print_at
+	bra.s	.exit
+.skip3:
 	tst.b	machine_type
 	beq.w	.skip2
 	lea	txt_machine_ste,a0
@@ -8294,6 +8317,9 @@ txt_machine_ste:			; $07ad3
 
 txt_machine_tt:			; $07ad9
 	dc.b	$24,$02,"TT ",0
+
+txt_machine_falcon:
+	dc.b	$24,$02,"F30",0
 
 key_history:			; $07adf
 	dc.b	$00,$00,$00,$00,$00,$00,$00,$00,$00
