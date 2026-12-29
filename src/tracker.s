@@ -41,6 +41,7 @@ longframe	equ	$59e
 p_cookies	equ	$5a0
 
 ; --- Hardware registers ---
+FALCON_MONITOR	equ	$ffff8006
 SHIFTER_BASE_HIGH	equ	$ffff8201
 SHIFTER_BASE_MID	equ	$ffff8203
 SHIFTER_SYNC	equ	$ffff820a
@@ -215,6 +216,7 @@ find_mch_cookie:			; $00082
 ; The high word of the cookie is the machine: 0 = ST, 1 = STE and Mega STE, 2 = TT,
 ; 3 = Falcon. Higher values are clones, which may lack DMA sound: treat them as an ST.
 ; From the Falcon and up, the player must write the PSG registers one by one.
+; The top two bits of FALCON_MONITOR: 0 = mono, 1 = RGB, 2 = VGA, 3 = TV.
 check_mch_value:			; $00092
 	move.w	(a0),d0
 	beq.s	machine_is_st
@@ -223,6 +225,11 @@ check_mch_value:			; $00092
 	move.w	#1,player_psg_loop
 	cmpi.w	#MACHINE_FALCON,d0
 	bhi.s	machine_is_st
+	move.b	FALCON_MONITOR.w,d1
+	andi.b	#$c0,d1
+	cmpi.b	#$80,d1
+	bne.s	.set_type
+	move.w	#1,player_vga
 .set_type:
 	move.b	d0,machine_type
 	move.l	#ste_raster_bars,first_raster_bar_handler
@@ -1205,6 +1212,8 @@ btn_info:			; $00de4
 
 open_system_info_window:			; $00e0e
 	move.b	#1,window_open
+	tst.w	player_vga
+	bne.s	.skip1
 	btst	#1,SHIFTER_SYNC.w
 	beq.s	.skip1
 	move.b	#$35,txt_sync_rate
@@ -6519,8 +6528,11 @@ vbl_common:			; $05f22
 .skip1:
 	tst.b	play_mode
 	beq.s	.skip3
+	tst.w	player_vga
+	bne.s	.is_60hz
 	btst	#1,SHIFTER_SYNC.w
 	bne.s	.skip2
+.is_60hz:
 	addi.w	#$d555,replay_60hz_counter
 	bcs.s	.skip2
 	bra.s	.skip3
@@ -10421,6 +10433,10 @@ digidrum_timer_handler:			; $3711e
 
 ; 1 = write the PSG registers one by one (Falcon), 0 = with movem.
 player_psg_loop:
+	dc.w	0
+
+; 1 = Falcon with a VGA monitor, which runs at 60 Hz whatever SHIFTER_SYNC says.
+player_vga:
 	dc.w	0
 
 digidrum_samples_left:			; $37150
