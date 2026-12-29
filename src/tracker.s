@@ -1,8 +1,8 @@
 ;======================================================================
-; THE BLIPP BLOPPER v0.89 (demo version) - chip tune tracker for ST/STE
+; THE BLIPP BLOPPER v0.100 (demo version) - chip tune tracker for ST/STE
 ; (C) 1991 TKT/Unit 17, written by Niclas Pennskog
 ;
-; Disassembled from BLIPP89C.PRG after unpacking (LArc's PFX, LZ5).
+; Disassembled from v0.89 (BLIPP89C.PRG) after unpacking (LArc's PFX, LZ5).
 ; Original file name: TRACKER.PRG
 ;
 ; Syntax: Devpac 3 / vasm "mot". Assemble WITHOUT optimisation, e.g.
@@ -8426,7 +8426,7 @@ txt_fx_param_label:			; $07ab7
 	dc.b	$11,$6b,"00",0,$c,"q$000000",0
 
 txt_version:			; $07ac6
-	dc.b	$1d,$02,"0.89",0
+	dc.b	$1d,$02,"0.100",0
 
 txt_machine_st:			; $07acd
 	dc.b	$24,$02,"ST ",0
@@ -8449,6 +8449,7 @@ key_history_newest:			; $07ae8
 ; Number of keys followed by the key codes for: D E M O space S A V E F10
 cheat_key_sequence:			; $07ae9
 	dc.b	$0a,$03,$15,$0b,$1f,$fc,$01,$c0,$05,$15,$d0
+	even
 
 fx_names:			; $07af4
 	dc.b	$04,$6f,"NORMAL/ARPEGGIO",0
@@ -8724,7 +8725,7 @@ txt_reg_pc:			; $084b5
 
 txt_title_window:			; $084be
 	dc.b	"-THE BLIPP BLOPPER!-",1
-	dc.b	"    VERSION 0.89    ",1,1
+	dc.b	"   VERSION 0.100    ",1,1
 	dc.b	"     WRITTEN BY     ",1
 	dc.b	"  NICLAS  PENNSKOG  ",1
 	dc.b	"(C) 1991 TKT/UNIT 17",1,1
@@ -10608,7 +10609,7 @@ voice_4:			; $372d6
 ; The default song. Exactly this block is what is loaded from and saved to .TUN files.
 song_data:			; $372e0
 	dc.b	"Elof"		; magic number of a .TUN file
-	dc.w	$0089,$ffff,$0000
+	dc.w	$0089,$ffff,$0000	; $0089 = version of the format, not of the program
 	dc.l	song_sound_table-song_data	; SONG_SOUNDS
 	dc.l	song_pitch_env_table-song_data	; SONG_PITCH_ENVS
 	dc.l	song_sample_table-song_data	; SONG_SAMPLES

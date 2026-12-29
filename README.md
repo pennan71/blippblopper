@@ -5,7 +5,7 @@ It was created by Jason of the demoscene group The Knight Team/Unit Seventeen an
 
 The tracker was never finished. The sound editor and file compressed format was never completed.
 
-Latest known version is 0.89.
+Latest known original version is 0.89. Fixes and additions made to the source code here start at version 0.100, since there might be lost versions between 0.89 and that. Tunes use the same file format as in 0.89.
 
 ## Technical features
 * Audio channels:
