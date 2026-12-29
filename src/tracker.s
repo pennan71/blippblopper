@@ -1712,7 +1712,7 @@ show_exception:			; $0146e
 	bsr.w	print_window_text
 	tst.b	crash_is_bus_error
 	beq.s	.skip6
-	btst	#4,crash_access_info
+	btst	#4,crash_access_info+1
 	beq.s	.skip4
 	move.l	crash_access_address,d0
 	move.w	#7,d1
@@ -8558,6 +8558,7 @@ txt_error_no:			; $0808d
 txt_error_no_value:			; $08098
 	dc.b	"00",0,0
 
+	even
 exception_text_table:			; $0809c
 	dc.l	txt_exc_unknown
 	dc.l	txt_exc_unknown
@@ -8632,6 +8633,7 @@ txt_exc_spurious:			; $082a3
 txt_exc_unknown:			; $082f3
 	dc.b	"           UNKNOWN ERROR...           ",1,0,0
 
+	even
 register_text_table:			; $0831c
 	dc.l	txt_reg_d0
 	dc.l	txt_reg_d1
@@ -8754,6 +8756,7 @@ txt_demo_save_note:			; $085f1
 	dc.b	" RECOGNISED BY THE  ",1
 	dc.b	" FINAL VERSION...   ",1,0,0
 
+	even
 help_page_table:			; $08688
 	dc.l	txt_about_page_2
 	dc.l	txt_help_page_1
