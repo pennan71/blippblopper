@@ -148,6 +148,7 @@ WIN_SAVE_NOTE	equ	$c
 
 ; --- Error numbers for show_disk_error ---
 ERR_READ_FAULT	equ	-11	; the GEMDOS number for a read fault
+ERR_FILE_NOT_FOUND	equ	-33	; the GEMDOS number
 ERR_DISK_FULL	equ	-91	; GEMDOS on TOS has no number for this, MiNT uses -91
 
 ; --- play_mode ---
@@ -4149,6 +4150,9 @@ save_tune:			; $03936
 	bsr.w	file_selector
 	tst.w	aes_int_out+2
 	beq.w	save_done
+	bsr.w	check_disk_space
+	tst.l	d0
+	bmi.w	show_disk_error
 	bsr.w	file_create
 	tst.l	d0
 	bmi.w	show_disk_error
@@ -4197,6 +4201,54 @@ save_disk_full:
 	bsr.w	file_close
 	move.l	#ERR_DISK_FULL,d0
 	bra.w	show_disk_error
+
+; Check that the tune fits before file_create empties the old file. An old file with the
+; same name gives its clusters back, so they count as free.
+; Out: d0 = 0 if it fits, else a negative error number. Changes d0-d5/a0-a2.
+check_disk_space:
+	moveq	#0,d3		; size of the old file
+	bsr.w	file_open
+	tst.l	d0
+	bpl.s	.old_file
+	cmpi.l	#ERR_FILE_NOT_FOUND,d0
+	beq.s	.count
+	rts
+.old_file:
+	bsr.w	get_file_size
+	move.l	d0,d3
+	bsr.w	file_close
+	cmpi.l	#TUNE_FILE_SIZE,d3
+	bge.s	.fits		; at least as big: no need for Dfree, which can be slow
+	tst.l	d3
+	bpl.s	.count
+	moveq	#0,d3
+.count:
+	bsr.w	get_disk_free
+	tst.l	d0
+	bmi.s	.exit
+	move.w	disk_free_buffer+10,d1	; bytes per sector
+	mulu	disk_free_buffer+14,d1	; sectors per cluster
+	beq.s	.fits		; no usable answer: let the check after the write decide
+	move.l	#TUNE_FILE_SIZE,d4
+	moveq	#0,d5		; clusters needed
+.loop1:
+	addq.l	#1,d5
+	sub.l	d1,d4
+	bgt.s	.loop1
+.loop2:
+	tst.l	d3
+	ble.s	.compare
+	subq.l	#1,d5
+	sub.l	d1,d3
+	bra.s	.loop2
+.compare:
+	move.l	#ERR_DISK_FULL,d0
+	cmp.l	disk_free_buffer,d5
+	bhi.s	.exit
+.fits:
+	moveq	#0,d0
+.exit:
+	rts
 
 unused_path_buffer:			; $03a14
 	dc.w	$413a
@@ -4250,6 +4302,16 @@ file_write:			; $03b3c
 	adda.l	#$c,sp
 	rts
 
+; Out: d0 = size of the open file, or a negative error number
+get_file_size:
+	move.w	#2,-(sp)	; from the end
+	move.w	file_handle,-(sp)
+	move.l	#0,-(sp)
+	move.w	#$42,-(sp)
+	trap	#1		; GEMDOS Fseek
+	adda.l	#$a,sp
+	rts
+
 get_current_path:			; $03b54
 	move.w	#0,-(sp)
 	move.l	#file_path,-(sp)
@@ -4293,7 +4355,8 @@ unused_set_dta:			; $03ba4
 	addq.l	#6,sp
 	rts
 
-unused_disk_free:			; $03bb4
+; Free space on the current drive, which the file selector has set to the chosen one.
+get_disk_free:			; $03bb4
 	move.w	#0,-(sp)
 	move.l	#disk_free_buffer,-(sp)
 	move.w	#$36,-(sp)
@@ -4307,11 +4370,13 @@ file_handle:			; $03bc8
 drive_map:			; $03bca
 	dc.l	0
 
+; Free clusters, total clusters, bytes per sector, sectors per cluster.
+; Was at an odd address, $03ccf, where Dfree would crash a 68000.
+disk_free_buffer:
+	dc.l	0,0,0,0
+
 current_drive:			; $03bce
 	dcb.b	257,0
-
-disk_free_buffer:			; $03ccf
-	dc.b	$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
 
 dta_buffer:			; $03cdf
 	dcb.b	44,0
