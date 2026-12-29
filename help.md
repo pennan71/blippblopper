@@ -1,4 +1,4 @@
-# The Blipp Blopper v0.89 - Help
+# The Blipp Blopper v0.100 - Help
 
 Chip tune tracker for Atari ST and STE. Written by Niclas Pennskog, (C) 1991 TKT/Unit 17.
 
@@ -225,7 +225,7 @@ For effects `0` and `4`, the left mouse button changes the first digit of the da
 | Monitor, Poly | Same as the keys |
 | Border | Lower border on/off |
 | Values | Show mouse position, key timer and key code |
-| Help, Info | Help windows, and TOS version, memory and sync mode |
+| Help, Info | Help windows, and hardware, TOS version, memory and sync mode |
 | Sound Editor | Open the sound editor |
 | Red 1-4 above the pattern | Turn a channel on/off. Channel 4 only on STE and TT |
 

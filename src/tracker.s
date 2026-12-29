@@ -1,8 +1,8 @@
 ;======================================================================
-; THE BLIPP BLOPPER v0.89 (demo version) - chip tune tracker for ST/STE
+; THE BLIPP BLOPPER v0.100 (demo version) - chip tune tracker for ST/STE
 ; (C) 1991 TKT/Unit 17, written by Niclas Pennskog
 ;
-; Disassembled from BLIPP89C.PRG after unpacking (LArc's PFX, LZ5).
+; Disassembled from v0.89 (BLIPP89C.PRG) after unpacking (LArc's PFX, LZ5).
 ; Original file name: TRACKER.PRG
 ;
 ; Syntax: Devpac 3 / vasm "mot". Assemble WITHOUT optimisation, e.g.
@@ -41,6 +41,7 @@ longframe	equ	$59e
 p_cookies	equ	$5a0
 
 ; --- Hardware registers ---
+FALCON_MONITOR	equ	$ffff8006
 SHIFTER_BASE_HIGH	equ	$ffff8201
 SHIFTER_BASE_MID	equ	$ffff8203
 SHIFTER_SYNC	equ	$ffff820a
@@ -145,6 +146,11 @@ WIN_EXCEPTION	equ	$a
 WIN_NOT_IMPLEMENTED	equ	$b
 WIN_SAVE_NOTE	equ	$c
 
+; --- Error numbers for show_disk_error ---
+ERR_READ_FAULT	equ	-11	; the GEMDOS number for a read fault
+ERR_FILE_NOT_FOUND	equ	-33	; the GEMDOS number
+ERR_DISK_FULL	equ	-91	; GEMDOS on TOS has no number for this, MiNT uses -91
+
 ; --- play_mode ---
 PLAY_STOPPED	equ	0
 PLAY_SONG	equ	1
@@ -155,11 +161,14 @@ PLAY_PATTERN	equ	3
 MACHINE_ST	equ	0
 MACHINE_STE	equ	1
 MACHINE_TT	equ	2
+MACHINE_FALCON	equ	3
 
 ; --- Sizes ---
+TUNE_FILE_SIZE	equ	$a8e0
 PATTERN_SIZE	equ	$340
 ROW_SIZE	equ	13
 NAME_SIZE	equ	18
+HARDWARE_NAME_SIZE	equ	15
 SCREEN_LINE	equ	160
 
 	TEXT
@@ -201,22 +210,43 @@ startup:			; $0002c
 	move.l	p_cookies.l,a0
 	move.w	#$31,d0
 
-; Look for the _MCH cookie. Only the exact value $20000 is tested (= TT).
+; Look for the _MCH cookie. The list ends with an entry whose name is 0.
 find_mch_cookie:			; $00082
-	cmpi.l	#$5f4d4348,(a0)+	; "_MCH"
+	move.l	(a0)+,d1
+	beq.s	detect_machine_by_rom
+	cmpi.l	#$5f4d4348,d1	; "_MCH"
 	beq.s	check_mch_value
 	addq.l	#4,a0
 	dbra	d0,find_mch_cookie
 	bra.s	detect_machine_by_rom
 
+; The high word of the cookie is the machine: 0 = ST, 1 = STE and Mega STE, 2 = TT,
+; 3 = Falcon. Higher values are clones, which may lack DMA sound: treat them as an ST.
+; From the Falcon and up, the player must write the PSG registers one by one.
+; The top two bits of FALCON_MONITOR: 0 = mono, 1 = RGB, 2 = VGA, 3 = TV.
 check_mch_value:			; $00092
-	cmpi.l	#$20000,(a0)
-	bne.s	detect_machine_by_rom
-	move.b	#MACHINE_TT,machine_type
+	move.w	(a0),d0
+	beq.s	machine_is_st
+	cmpi.w	#MACHINE_FALCON,d0
+	blo.s	.set_type
+	move.w	#1,player_psg_loop
+	cmpi.w	#MACHINE_FALCON,d0
+	bhi.s	machine_is_st
+	move.b	FALCON_MONITOR.w,d1
+	andi.b	#$c0,d1
+	cmpi.b	#$80,d1
+	bne.s	.set_type
+	move.w	#1,player_always_60hz
+.set_type:
+	move.b	d0,machine_type
 	move.l	#ste_raster_bars,first_raster_bar_handler
+	cmpi.w	#MACHINE_TT,d0
+	bne.s	check_resolution
+	move.w	#1,player_always_60hz
 	bra.w	init_system
 
-; No usable cookie: a ROM at $FCxxxx means a plain ST, otherwise assume an STE.
+; No _MCH cookie: a ROM at $FCxxxx means a plain ST, otherwise assume an STE.
+; TOS 2.06 always makes the cookie, so an ST with that ROM does not end up here.
 detect_machine_by_rom:			; $000b0
 	cmpi.w	#$fc,RESET_PC.w
 	beq.s	machine_is_st
@@ -291,6 +321,7 @@ init_program:			; $001b6
 	bsr.w	draw_pattern
 	bsr.w	draw_edit_cursor
 	move.b	#1,save_enabled
+	bsr.w	wait_keys_released
 	bsr.w	save_system_state
 	bsr.w	install_reset_handler
 	bsr.w	install_interrupts
@@ -353,11 +384,6 @@ main_loop_end:			; $002e0
 
 ; Zone in zones_quit: (106,53)-(138,63)
 quit_program:			; $002e4
-	btst	#0,IKBD_CONTROL.w
-	beq.s	quit_program_again
-	move.b	IKBD_CONTROL.w,d0
-	bra.s	quit_program
-
 quit_program_again:			; $002f2
 	bsr.w	restore_system_state
 	movem.l	saved_palette,d0-d7
@@ -949,6 +975,7 @@ install_interrupts:			; $00a9c
 	move.l	#txt_err_unknown,(a0)+
 	dbra	d0,.loop
 	move.l	#exc_spurious,VEC_SPURIOUS.w
+	bsr.w	ikbd_mouse_on
 	move.w	#$2300,sr
 	rts
 
@@ -973,6 +1000,7 @@ save_system_state:			; $00b5a
 
 restore_system_state:			; $00bc0
 	move.w	#$2700,sr
+	bsr.w	ikbd_quiet
 	move.b	saved_mfp_iera,MFP_IERA.w
 	move.b	saved_mfp_ierb,MFP_IERB.w
 	move.b	saved_mfp_imra,MFP_IMRA.w
@@ -990,7 +1018,77 @@ restore_system_state:			; $00bc0
 	move.l	(a0)+,(a1)+
 	dbra	d0,.loop
 	move.w	#1,vblsem.w
+	bsr.w	ikbd_mouse_on
 	move.w	#$2300,sr
+	rts
+
+; Send one command byte to the keyboard processor. In: d0.b = command
+ikbd_send:
+	btst	#1,IKBD_CONTROL.w
+	beq.s	ikbd_send
+	move.b	d0,IKBD_DATA.w
+	rts
+
+; Turn relative mouse reports on again. The next mouse byte is a packet header.
+ikbd_mouse_on:
+	moveq	#$08,d0
+	bra.s	ikbd_send
+
+; Turn mouse reports off and throw away bytes until the line has been silent for
+; about 20 ms, so that no half mouse packet is left. Call with interrupts off.
+ikbd_quiet:
+	moveq	#$12,d0
+	bsr.s	ikbd_send
+	moveq	#63,d1			; give up after 64 bytes
+.next_byte:
+	move.w	#4000,d0
+.wait:
+	btst	#0,IKBD_CONTROL.w
+	bne.s	.got_byte
+	dbra	d0,.wait
+	rts
+.got_byte:
+	move.b	IKBD_DATA.w,d0
+	dbra	d1,.next_byte
+	rts
+
+; Call while TOS still owns the keyboard. Turns mouse reports off and waits until
+; no key is held down, so that TOS sees the release and stops its key repeat.
+; A held key gives a new character within the repeat delay.
+wait_keys_released:
+	movem.l	d0-d4/a0-a2,-(sp)
+	moveq	#$12,d0
+	bsr.s	ikbd_send
+	move.w	#-1,-(sp)
+	move.w	#-1,-(sp)
+	move.w	#$23,-(sp)
+	trap	#$e		; XBIOS Kbrate (read only)
+	addq.l	#6,sp
+	moveq	#0,d4
+	move.w	d0,d4
+	lsr.w	#8,d4			; delay before the first repeat, 50 Hz ticks
+	addq.w	#3,d4
+	lsl.w	#2,d4			; as 200 Hz ticks
+.restart:
+	move.l	hz_200.w,d3
+.wait:
+	move.w	#2,-(sp)
+	move.w	#1,-(sp)
+	trap	#$d		; BIOS Bconstat
+	addq.l	#4,sp
+	tst.w	d0
+	beq.s	.no_key
+	move.w	#2,-(sp)
+	move.w	#2,-(sp)
+	trap	#$d		; BIOS Bconin
+	addq.l	#4,sp
+	bra.s	.restart
+.no_key:
+	move.l	hz_200.w,d0
+	sub.l	d3,d0
+	cmp.l	d4,d0
+	bcs.s	.wait
+	movem.l	(sp)+,d0-d4/a0-a2
 	rts
 
 ; Make the program survive a reset (resvector/resvalid).
@@ -1073,6 +1171,8 @@ reset_occurred:			; $00d83
 restart_after_reset:			; $00d84
 	movem.l	black_palette,d0-d7
 	movem.l	d0-d7,PALETTE_0.w
+	tst.b	machine_type
+	beq.s	.no_microwire		; a plain ST has no Microwire
 	move.w	#$7ff,MICROWIRE_MASK.w
 	move.w	#$4e8,d0
 	bsr.w	write_microwire
@@ -1085,6 +1185,7 @@ restart_after_reset:			; $00d84
 	move.w	#$446,d0
 	bsr.w	write_microwire
 	move.w	#$401,d0
+.no_microwire:
 	bsr.w	init_screen
 	bsr.w	install_interrupts
 	bra.w	open_quit_window
@@ -1119,6 +1220,8 @@ btn_info:			; $00de4
 
 open_system_info_window:			; $00e0e
 	move.b	#1,window_open
+	tst.w	player_always_60hz
+	bne.s	.skip1
 	btst	#1,SHIFTER_SYNC.w
 	beq.s	.skip1
 	move.b	#$35,txt_sync_rate
@@ -1126,9 +1229,19 @@ open_system_info_window:			; $00e0e
 .skip1:
 	move.b	#$36,txt_sync_rate
 .skip2:
-	move.l	#3,d0
+	moveq	#0,d0
+	move.b	machine_type,d0
+	mulu.w	#HARDWARE_NAME_SIZE,d0
+	lea	hardware_names,a0
+	adda.l	d0,a0
+	lea	txt_hardware,a1
+	moveq	#HARDWARE_NAME_SIZE-1,d0
+.copy_name:
+	move.b	(a0)+,(a1)+
+	dbra	d0,.copy_name
+	move.l	#2,d0
 	move.l	#5,d1
-	move.l	#$c,d2
+	move.l	#$e,d2
 	move.l	#$d,d3
 	move.l	#1,d4
 	lea	txt_system_config,a0
@@ -1454,6 +1567,10 @@ show_disk_error:			; $01278
 	bne.s	.skip6
 	lea	txt_err_not_a_tune,a0
 .skip6:
+	cmp.w	#ERR_DISK_FULL,d0
+	bne.s	.skip7
+	lea	txt_err_disk_full,a0
+.skip7:
 	addi.w	#$10,text_row
 	bsr.w	print_window_text
 	move.w	error_number,d0
@@ -1595,7 +1712,7 @@ show_exception:			; $0146e
 	bsr.w	print_window_text
 	tst.b	crash_is_bus_error
 	beq.s	.skip6
-	btst	#4,crash_access_info
+	btst	#4,crash_access_info+1
 	beq.s	.skip4
 	move.l	crash_access_address,d0
 	move.w	#7,d1
@@ -2920,13 +3037,17 @@ draw_channel_icon:			; $02904
 	bsr.w	draw_mouse
 	bra.w	main_loop
 
+; Plain ST: channel 4 is always off. Called every time the main screen is drawn.
 disable_channel_4:			; $02938
-	bchg	#3,channel_enable_mask
 	bsr.w	hide_mouse
+	bclr	#3,channel_enable_mask
+	beq.s	.draw			; already off, only draw the icon
 	move.l	channel_4_icon_other,a0
 	move.l	channel_4_icon_current,a1
 	move.l	a0,channel_4_icon_current
 	move.l	a1,channel_4_icon_other
+.draw:
+	move.l	channel_4_icon_current,a0
 	move.l	screen_address,a1
 	adda.l	#$4b88,a1
 	move.w	#$b,d2
@@ -3142,6 +3263,12 @@ draw_main_texts:			; $02c46
 	bsr.w	print_at
 	bra.s	.exit
 .skip1:
+	cmpi.b	#MACHINE_FALCON,machine_type
+	bne.s	.skip3
+	lea	txt_machine_falcon,a0
+	bsr.w	print_at
+	bra.s	.exit
+.skip3:
 	tst.b	machine_type
 	beq.w	.skip2
 	lea	txt_machine_ste,a0
@@ -3403,21 +3530,12 @@ btn_stop:			; $030ea
 	bsr.s	stop_playback
 	bra.w	main_loop
 
+; STOP when already stopped: silence the three voices and the sample channel.
 silence_all_channels:			; $03108
-	lea	row_buffer,a1
-	move.b	#0,(a1)+
-	move.b	#$20,(a1)+
-	move.b	#0,(a1)+
-	move.b	#0,(a1)+
-	move.b	#0,(a1)+
-	move.b	#$20,(a1)+
-	move.b	#0,(a1)+
-	move.b	#0,(a1)+
-	move.b	#0,(a1)+
-	move.b	#$20,(a1)+
-	move.b	#0,(a1)+
-	move.b	#0,(a1)+
-	move.b	#0,(a1)+
+	jsr	player_entry_silence
+	tst.b	machine_type
+	beq.w	main_loop		; a plain ST has no DMA sound registers
+	move.b	#0,DMASND_CONTROL.w
 	bra.w	main_loop
 
 stop_playback_unless_sound_editor:			; $03146
@@ -3965,11 +4083,13 @@ btn_load:			; $03814
 	move.l	#$ffffffb0,d0
 	bra.w	show_disk_error
 .skip1:
-	move.l	#$a8dc,d0
+	move.l	#TUNE_FILE_SIZE-4,d0
 	lea	song_data+4,a0
 	bsr.w	file_read
 	tst.l	d0
 	bmi.w	show_disk_error
+	cmpi.l	#TUNE_FILE_SIZE-4,d0
+	bne.w	load_too_short
 	bsr.w	file_close
 	tst.l	d0
 	bmi.w	show_disk_error
@@ -4005,6 +4125,12 @@ load_done:			; $03908
 	move.b	#0,vbl_flag
 	bra.w	main_loop
 
+; Fread gives fewer bytes than asked for, and no error, when the file ends too early.
+load_too_short:
+	bsr.w	file_close
+	move.l	#ERR_READ_FAULT,d0
+	bra.w	show_disk_error
+
 ; The cheat sequence was typed: allow saving. See cheat_key_sequence.
 cheat_enable_save:			; $0392a
 	move.b	#1,save_enabled
@@ -4024,14 +4150,19 @@ save_tune:			; $03936
 	bsr.w	file_selector
 	tst.w	aes_int_out+2
 	beq.w	save_done
+	bsr.w	check_disk_space
+	tst.l	d0
+	bmi.w	show_disk_error
 	bsr.w	file_create
 	tst.l	d0
 	bmi.w	show_disk_error
-	move.l	#$a8e0,d0
+	move.l	#TUNE_FILE_SIZE,d0
 	lea	song_data,a0
 	bsr.w	file_write
 	tst.l	d0
 	bmi.w	show_disk_error
+	cmpi.l	#TUNE_FILE_SIZE,d0
+	bne.w	save_disk_full
 	bsr.w	file_close
 	tst.l	d0
 	bmi.w	show_disk_error
@@ -4064,6 +4195,60 @@ save_done:			; $039f6
 	move.b	saved_border_on,border_on
 	move.b	#0,vbl_flag
 	bra.w	main_loop
+
+; Fwrite gives fewer bytes than asked for, and no error, when the disk is full.
+save_disk_full:
+	bsr.w	file_close
+	move.l	#ERR_DISK_FULL,d0
+	bra.w	show_disk_error
+
+; Check that the tune fits before file_create empties the old file. An old file with the
+; same name gives its clusters back, so they count as free.
+; Out: d0 = 0 if it fits, else a negative error number. Changes d0-d5/a0-a2.
+check_disk_space:
+	moveq	#0,d3		; size of the old file
+	bsr.w	file_open
+	tst.l	d0
+	bpl.s	.old_file
+	cmpi.l	#ERR_FILE_NOT_FOUND,d0
+	beq.s	.count
+	rts
+.old_file:
+	bsr.w	get_file_size
+	move.l	d0,d3
+	bsr.w	file_close
+	cmpi.l	#TUNE_FILE_SIZE,d3
+	bge.s	.fits		; at least as big: no need for Dfree, which can be slow
+	tst.l	d3
+	bpl.s	.count
+	moveq	#0,d3
+.count:
+	bsr.w	get_disk_free
+	tst.l	d0
+	bmi.s	.exit
+	move.w	disk_free_buffer+10,d1	; bytes per sector
+	mulu	disk_free_buffer+14,d1	; sectors per cluster
+	beq.s	.fits		; no usable answer: let the check after the write decide
+	move.l	#TUNE_FILE_SIZE,d4
+	moveq	#0,d5		; clusters needed
+.loop1:
+	addq.l	#1,d5
+	sub.l	d1,d4
+	bgt.s	.loop1
+.loop2:
+	tst.l	d3
+	ble.s	.compare
+	subq.l	#1,d5
+	sub.l	d1,d3
+	bra.s	.loop2
+.compare:
+	move.l	#ERR_DISK_FULL,d0
+	cmp.l	disk_free_buffer,d5
+	bhi.s	.exit
+.fits:
+	moveq	#0,d0
+.exit:
+	rts
 
 unused_path_buffer:			; $03a14
 	dc.w	$413a
@@ -4117,6 +4302,16 @@ file_write:			; $03b3c
 	adda.l	#$c,sp
 	rts
 
+; Out: d0 = size of the open file, or a negative error number
+get_file_size:
+	move.w	#2,-(sp)	; from the end
+	move.w	file_handle,-(sp)
+	move.l	#0,-(sp)
+	move.w	#$42,-(sp)
+	trap	#1		; GEMDOS Fseek
+	adda.l	#$a,sp
+	rts
+
 get_current_path:			; $03b54
 	move.w	#0,-(sp)
 	move.l	#file_path,-(sp)
@@ -4160,7 +4355,8 @@ unused_set_dta:			; $03ba4
 	addq.l	#6,sp
 	rts
 
-unused_disk_free:			; $03bb4
+; Free space on the current drive, which the file selector has set to the chosen one.
+get_disk_free:			; $03bb4
 	move.w	#0,-(sp)
 	move.l	#disk_free_buffer,-(sp)
 	move.w	#$36,-(sp)
@@ -4174,11 +4370,13 @@ file_handle:			; $03bc8
 drive_map:			; $03bca
 	dc.l	0
 
+; Free clusters, total clusters, bytes per sector, sectors per cluster.
+; Was at an odd address, $03ccf, where Dfree would crash a 68000.
+disk_free_buffer:
+	dc.l	0,0,0,0
+
 current_drive:			; $03bce
 	dcb.b	257,0
-
-disk_free_buffer:			; $03ccf
-	dc.b	$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
 
 dta_buffer:			; $03cdf
 	dcb.b	44,0
@@ -4190,17 +4388,9 @@ txt_default_filename:			; $03d0b
 file_selector:			; $03d18
 	move.l	a0,file_selector_title_ptr
 	bsr.w	restore_system_state
-	move.w	sr,-(sp)
-	move.w	#$2700,sr
 	move.l	#$8080000,PSG_SELECT.w
 	move.l	#$9090000,PSG_SELECT.w
 	move.l	#$a0a0000,PSG_SELECT.w
-.repeat1:
-	btst	#0,IKBD_CONTROL.w
-	beq.s	.skip1
-	move.b	IKBD_DATA.w,d0
-	bra.s	.repeat1
-.skip1:
 	move.b	#0,mouse_buttons
 	move.l	screen_address,a0
 	lea	screen_backup_buffer,a1
@@ -4208,7 +4398,6 @@ file_selector:			; $03d18
 .loop1:
 	move.l	(a0)+,(a1)+
 	dbra	d0,.loop1
-	move.w	(sp)+,sr
 	move.w	saved_resolution,-(sp)
 	move.l	saved_physbase,-(sp)
 	move.l	saved_logbase,-(sp)
@@ -4283,6 +4472,7 @@ file_selector:			; $03d18
 	move.w	#$ffff,PALETTE_0.w
 .skip5:
 	dc.w	$a00a		; Line-A: hide mouse
+	bsr.w	wait_keys_released
 	move.w	#0,-(sp)
 	move.l	screen_address,-(sp)
 	move.l	screen_address,-(sp)
@@ -6440,8 +6630,11 @@ vbl_common:			; $05f22
 .skip1:
 	tst.b	play_mode
 	beq.s	.skip3
+	tst.w	player_always_60hz
+	bne.s	.is_60hz
 	btst	#1,SHIFTER_SYNC.w
 	bne.s	.skip2
+.is_60hz:
 	addi.w	#$d555,replay_60hz_counter
 	bcs.s	.skip2
 	bra.s	.skip3
@@ -8233,7 +8426,7 @@ txt_fx_param_label:			; $07ab7
 	dc.b	$11,$6b,"00",0,$c,"q$000000",0
 
 txt_version:			; $07ac6
-	dc.b	$1d,$02,"0.89",0
+	dc.b	$1d,$02,"0.100",0
 
 txt_machine_st:			; $07acd
 	dc.b	$24,$02,"ST ",0
@@ -8244,6 +8437,9 @@ txt_machine_ste:			; $07ad3
 txt_machine_tt:			; $07ad9
 	dc.b	$24,$02,"TT ",0
 
+txt_machine_falcon:
+	dc.b	$24,$02,"F30",0
+
 key_history:			; $07adf
 	dc.b	$00,$00,$00,$00,$00,$00,$00,$00,$00
 
@@ -8253,6 +8449,7 @@ key_history_newest:			; $07ae8
 ; Number of keys followed by the key codes for: D E M O space S A V E F10
 cheat_key_sequence:			; $07ae9
 	dc.b	$0a,$03,$15,$0b,$1f,$fc,$01,$c0,$05,$15,$d0
+	even
 
 fx_names:			; $07af4
 	dc.b	$04,$6f,"NORMAL/ARPEGGIO",0
@@ -8351,6 +8548,9 @@ txt_err_read:			; $08058
 
 txt_err_not_a_tune:			; $0806e
 	dc.b	"WHAT? THIS IS NO .TUN FILE!!!",1,0
+
+txt_err_disk_full:
+	dc.b	"OH NO! THE DISK IS FULL!!!",1,0
 
 txt_error_no:			; $0808d
 	dc.b	"ERROR NO: -"
@@ -8525,13 +8725,11 @@ txt_reg_pc:			; $084b5
 
 txt_title_window:			; $084be
 	dc.b	"-THE BLIPP BLOPPER!-",1
-	dc.b	"    VERSION 0.89    ",1,1
+	dc.b	"   VERSION 0.100    ",1,1
 	dc.b	"     WRITTEN BY     ",1
-	dc.b	"  NICLAS  PENNSKOG  ",1
-	dc.b	"(C) 1991 TKT/UNIT 17",1,1
-	dc.b	" FOR MATS ANDERSSON ",1
-	dc.b	"        ONLY        ",1,1
-	dc.b	"     NO SPREAD!     ",0
+	dc.b	"  NICLAS  PENNSKOG  ",1,1
+	dc.b	"    (C) 1991-2026   ",1
+	dc.b	"     TKT/UNIT 17    ",0
 
 txt_buy_real_version:			; $08569
 	dc.b	"       WELL...      ",1,1
@@ -8554,6 +8752,7 @@ txt_demo_save_note:			; $085f1
 	dc.b	" RECOGNISED BY THE  ",1
 	dc.b	" FINAL VERSION...   ",1,0,0
 
+	even
 help_page_table:			; $08688
 	dc.l	txt_about_page_2
 	dc.l	txt_help_page_1
@@ -8567,42 +8766,16 @@ txt_about_page_1:			; $086c7
 	dc.b	"                                      ",1
 	dc.b	"            DEMO VERSION              ",1
 	dc.b	"                                      ",1
-	dc.b	"  THIS DEMO VERSION IS FOR FRIENDS OF ",1
-	dc.b	"          TKT/UNIT #17 ONLY!          ",1
-	dc.b	"                                      ",1
-	dc.b	"  THE FINISHED VERSION WILL PROBABLY  ",1
-	dc.b	"             ALSO INCLUDE:            ",1
-	dc.b	"                                      ",1
-	dc.b	"          * MIDI INPUT (?)            ",1
-	dc.b	"          * NEW FILE SELECTOR (?)     ",1
-	dc.b	"          * BETTER RECORDING...       ",1
-	dc.b	"          * COMPLETED SOUNDEDITOR     ",1
-	dc.b	"          * MORE AND BETTER FX'       ",1
-	dc.b	"          * REPLAY ROUTINES           ",1
-	dc.b	"          * AND LOT'S MORE!!!         ",1
-	dc.b	"          * AND MAYBE SAMPLED DRUMS   ",1
-	dc.b	"            ON THE ST...              ",0
+	dc.b	"   THIS IS AN IMPROVED DEMO VERSION   ",1
+	dc.b	"           UPDATED IN 2026            ",1
+	dc.b	"        (35 YEAR ANNIVERSARY)         ",0
 
 txt_about_page_2:			; $089ac
-	dc.b	"        - THE BLIPP BLOPPER -         ",1
-	dc.b	"                                      ",1
-	dc.b	"            DEMO VERSION              ",1
-	dc.b	"                                      ",1
-	dc.b	"     IF YOU HAVE ANY QUESTIONS OR     ",1
-	dc.b	"     SUGGESTIONS PLEASE WRITE TO:     ",1
-	dc.b	"                                      ",1
-	dc.b	"           NICLAS PENNSKOG            ",1
-	dc.b	"           FLORAGATAN 19 C            ",1
-	dc.b	"          S-724 61 V",$8e,"STER",$8f,"S           ",1
-	dc.b	"               SWEDEN                 ",1
-	dc.b	"                                      ",1
-	dc.b	"                 OR                   ",1
-	dc.b	"                                      ",1
-	dc.b	"            MARTIN OLSSON             ",1
-	dc.b	"          TUREBERGSV",$8e,"GEN 21           ",1
-	dc.b	"          S-724 75 V",$8e,"STER",$8f,"S           ",1
-	dc.b	"               SWEDEN                 ",1
-	dc.b	"                                      ",0
+	dc.b	"        - THE BLIPP BLOPPER -         ",1,1
+	dc.b	"            DEMO VERSION              ",1,1
+	dc.b	"        OFFICIAL GITHUB REPO:         ",1
+	dc.b	"          HTTP://GITHUB.COM           ",1
+	dc.b	"        /PENNAN71/BLIPPBLOPPER        ",0
 
 txt_help_page_1:			; $08c91
 	dc.b	"          - HELP WINDOW 1 -           ",1
@@ -8735,25 +8908,40 @@ txt_muzak_greetings:			; $09d02
 	dc.b	"--------------------------------------",0
 
 txt_system_config:			; $09dc4
-	dc.b	"- SYSTEM CONFIGURATION -",1,1
-	dc.b	"TOS VERSION: "
+	dc.b	"  - SYSTEM CONFIGURATION -",1,1
+	dc.b	"  HARDWARE: "
+
+; Filled in from hardware_names when the window is opened.
+txt_hardware:
+	dcb.b	HARDWARE_NAME_SIZE,$20
+	dc.b	1
+	dc.b	"  TOS VERSION: "
 
 txt_tos_major:			; $09deb
 	dc.b	"0."
 
 txt_tos_minor:			; $09ded
 	dc.b	"00",1
-	dc.b	"TOTAL MEMORY: "
+	dc.b	"  TOTAL MEMORY: "
 
 txt_memory_mb:			; $09dfe
 	dc.b	"00."
 
 txt_memory_fraction:			; $09e01
 	dc.b	"0 MB",1
-	dc.b	"SYNC MODE: "
+	dc.b	"  SYNC MODE: "
 
 txt_sync_rate:			; $09e11
 	dc.b	"00 HZ",0,0
+
+; Indexed by machine_type. The font has no lower case letters.
+; Each name is HARDWARE_NAME_SIZE characters long.
+hardware_names:
+	dc.b	"ATARI ST       "
+	dc.b	"ATARI STE      "
+	dc.b	"ATARI TT       "
+	dc.b	"ATARI FALCON030"
+	even
 
 pattern_line_texts:			; $09e18
 	dc.b	$01,$86,"00 ---000000 ---000000 ---000000 00000",0
@@ -8772,6 +8960,7 @@ pattern_edit_line_text:			; $09ebc
 ;======================================================================
 ; VARIABLES
 ;======================================================================
+	even
 
 saved_vbl_vector:			; $09f8a
 	dc.l	0
@@ -8962,6 +9151,7 @@ font_char_offsets:			; $0b218
 ; MOUSE ZONES
 ;======================================================================
 
+	even
 ; Zone list per window, indexed by active_window.
 window_zone_table:			; $0b458
 	dc.l	zones_main_screen
@@ -9156,7 +9346,7 @@ zones_disk_error:			; $0b852
 zones_system_info:			; $0b880
 	dc.w	136,109,168,119
 	dc.l	close_window
-	dc.w	48,5,256,128
+	dc.w	32,5,272,128
 	dc.l	zone_ignore
 	dc.w	0,0,320,200
 	dc.l	flash_screen
@@ -9291,7 +9481,7 @@ edit_undo_buffer:			; $16068
 ;======================================================================
 ; GRAPHICS (DEGAS .PI1 PICTURES)
 ;======================================================================
-
+	even
 main_screen_pic:			; $16468
 	incbin	"data/main_screen.pi1"
 main_screen_palette	equ	main_screen_pic+2
@@ -9819,9 +10009,30 @@ player_replay_update:			; $36b8c
 	lea	voice_3(pc),a6
 	bsr.w	player_update_voice
 	bsr.w	player_build_psg_registers
+	bsr.w	player_write_psg
+	rts
+
+; Write PSG registers 0-10. The ST, STE and TT repeat the two PSG addresses up to $FF88FF,
+; so one movem can write them all. The Falcon does not: there it gives a bus error.
+; Changes d0-d7/a0-a3.
+player_write_psg:
 	lea	psg_registers(pc),a0
+	move.w	player_psg_loop(pc),d0
+	bne.s	.one_by_one
 	movem.l	(a0),d0-d7/a1-a3
 	movem.l	d0-d7/a1-a3,PSG_SELECT.w
+	rts
+.one_by_one:
+	lea	PSG_SELECT.w,a1
+	moveq	#11-1,d0
+	move.w	sr,-(sp)
+	ori.w	#$700,sr	; no interrupt may select another register in between
+.loop:
+	move.b	(a0),(a1)	; register number
+	move.b	2(a0),2(a1)	; value
+	addq.l	#4,a0
+	dbra	d0,.loop
+	move.w	(sp)+,sr
 	rts
 
 player_play_row:			; $36bb8
@@ -9868,9 +10079,7 @@ player_play_row:			; $36bb8
 	move.b	#0,V_VOLUME(a3)
 .skip4:
 	bsr.w	player_build_psg_registers
-	lea	psg_registers(pc),a0
-	movem.l	(a0),d0-d7/a1-a3
-	movem.l	d0-d7/a1-a3,PSG_SELECT.w
+	bsr.w	player_write_psg
 	move.l	player_row_ptr(pc),a0
 	move.b	#$ff,(a0)+
 	move.b	#0,(a0)+
@@ -10119,12 +10328,26 @@ fxa_glide:			; $36efe
 	move.w	d0,V_GLIDE(a6)
 	rts
 
+; Silence the three voices until they get a new sound. The sound chip is updated at
+; the next call to player_play_row or player_replay.
 player_silence:			; $36f16
-	lea	psg_registers(pc),a1
-	move.b	#0,$22(a1)
-	move.b	#0,$26(a1)
-	move.b	#0,$2a(a1)
+	lea	silent_volume_envelope(pc),a1
+	lea	voice_1(pc),a6
+	move.l	a1,(a6)
+	move.b	#0,V_VOL_COUNT(a6)
+	move.b	#0,V_VOLUME(a6)
+	lea	voice_2(pc),a6
+	move.l	a1,(a6)
+	move.b	#0,V_VOL_COUNT(a6)
+	move.b	#0,V_VOLUME(a6)
+	lea	voice_3(pc),a6
+	move.l	a1,(a6)
+	move.b	#0,V_VOL_COUNT(a6)
+	move.b	#0,V_VOLUME(a6)
 	rts
+
+silent_volume_envelope:
+	dc.b	0,$ff
 
 ; Combine period, volume and noise from the three voices into the PSG registers.
 player_build_psg_registers:			; $36f2e
@@ -10304,6 +10527,14 @@ digidrum_timer_handler:			; $3711e
 	move.l	(sp)+,a0
 	rte
 
+; 1 = write the PSG registers one by one (Falcon), 0 = with movem.
+player_psg_loop:
+	dc.w	0
+
+; 1 = TT, or Falcon with a VGA monitor. They run at 60 Hz whatever SHIFTER_SYNC says.
+player_always_60hz:
+	dc.w	0
+
 digidrum_samples_left:			; $37150
 	dc.w	0
 
@@ -10353,7 +10584,7 @@ voice_4:			; $372d6
 ; The default song. Exactly this block is what is loaded from and saved to .TUN files.
 song_data:			; $372e0
 	dc.b	"Elof"		; magic number of a .TUN file
-	dc.w	$0089,$ffff,$0000
+	dc.w	$0089,$ffff,$0000	; $0089 = version of the format, not of the program
 	dc.l	song_sound_table-song_data	; SONG_SOUNDS
 	dc.l	song_pitch_env_table-song_data	; SONG_PITCH_ENVS
 	dc.l	song_sample_table-song_data	; SONG_SAMPLES
