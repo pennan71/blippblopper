@@ -229,13 +229,14 @@ check_mch_value:			; $00092
 	andi.b	#$c0,d1
 	cmpi.b	#$80,d1
 	bne.s	.set_type
-	move.w	#1,player_vga
+	move.w	#1,player_always_60hz
 .set_type:
 	move.b	d0,machine_type
 	move.l	#ste_raster_bars,first_raster_bar_handler
 	cmpi.w	#MACHINE_TT,d0
-	beq.w	init_system
-	bra.s	check_resolution
+	bne.s	check_resolution
+	move.w	#1,player_always_60hz
+	bra.w	init_system
 
 ; No _MCH cookie: a ROM at $FCxxxx means a plain ST, otherwise assume an STE.
 ; TOS 2.06 always makes the cookie, so an ST with that ROM does not end up here.
@@ -1212,7 +1213,7 @@ btn_info:			; $00de4
 
 open_system_info_window:			; $00e0e
 	move.b	#1,window_open
-	tst.w	player_vga
+	tst.w	player_always_60hz
 	bne.s	.skip1
 	btst	#1,SHIFTER_SYNC.w
 	beq.s	.skip1
@@ -6528,7 +6529,7 @@ vbl_common:			; $05f22
 .skip1:
 	tst.b	play_mode
 	beq.s	.skip3
-	tst.w	player_vga
+	tst.w	player_always_60hz
 	bne.s	.is_60hz
 	btst	#1,SHIFTER_SYNC.w
 	bne.s	.skip2
@@ -10435,8 +10436,8 @@ digidrum_timer_handler:			; $3711e
 player_psg_loop:
 	dc.w	0
 
-; 1 = Falcon with a VGA monitor, which runs at 60 Hz whatever SHIFTER_SYNC says.
-player_vga:
+; 1 = TT, or Falcon with a VGA monitor. They run at 60 Hz whatever SHIFTER_SYNC says.
+player_always_60hz:
 	dc.w	0
 
 digidrum_samples_left:			; $37150

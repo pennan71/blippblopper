@@ -8,7 +8,7 @@ How to use `src/player.s`, the replay routine that plays `.TUN` files, and `src/
 | Origin | Extracted from the disassembly of The Blipp Blopper v0.89 (`src/tracker.s`) |
 | Plays | `.TUN` files from v0.89 (version word `$0089`) |
 | Machine | Atari ST, STE, TT or Falcon. Tunes that use samples on channel 4 need DMA sound (not on a plain ST) |
-| Size | 2,412 bytes (`$96C`), plus the tune (43,232 bytes) |
+| Size | 2,414 bytes (`$96E`), plus the tune (43,232 bytes) |
 | CPU time | About 3,170 cycles per VBL on average on an ST, at most about 6,270 (under 4 % of a 50 Hz frame at 8 MHz) |
 
 Text marked **[tested]** was checked by running the player in an emulator. Everything else about the code comes from reading the source. Nothing here was tested on real hardware. See [How this was checked](#how-this-was-checked).
@@ -47,7 +47,7 @@ Run `bin\playtun.prg` on an STE or in an STE emulator. It plays `tunes\elof_mix.
 | `build_playtun.cmd` | `vasmm68k_mot -m68000 -Ftos -nosym -o bin\playtun.prg src\playtun.s` | A TOS program |
 
 - **Build the player first.** `playtun.s` includes `bin\player.bin`.
-- **Keep `-no-opt` for the player.** The entry points are at fixed offsets, and each is a four-byte `bra.w`. If the assembler shortens anything, the offsets can move. A correct `player.bin` is exactly 2,412 bytes.
+- **Keep `-no-opt` for the player.** The entry points are at fixed offsets, and each is a four-byte `bra.w`. If the assembler shortens anything, the offsets can move. A correct `player.bin` is exactly 2,414 bytes.
 - **`-no-opt` is not needed for `playtun.s`**, because the player is included there as finished binary data.
 
 `FIX_60HZ` at the top of `player.s` controls the fix for [issue #4](https://github.com/pennan71/blippblopper/issues/4):
@@ -119,7 +119,7 @@ All offsets are from the start of `player.bin`.
 
 | Offset | Function | Input | Registers changed |
 |---|---|---|---|
-| `+0` | Init. Finds out if it runs on a Falcon, and with which monitor, and resets the three chip voices. Call it in supervisor mode | None | `a0-a2/a4/a6` **[tested]** |
+| `+0` | Init. Finds out if it runs on a TT or a Falcon, and with which monitor, and resets the three chip voices. Call it in supervisor mode | None | `a0-a2/a4/a6` **[tested]** |
 | `+16` | Play one VBL of the tune | None | `d0-d7/a0-a4/a6` **[tested]** |
 | `+20` | Play a row supplied by the caller | `d0`, `a0`, `a1`, see below | `d0-d7/a0-a4/a6` **[tested]** |
 | `+28` | Clear the volumes in the player's own table | None | `a1` **[tested]** |
@@ -182,7 +182,7 @@ To play another tune, change the second `incbin`. The tune must have version wor
 
 ### Every VBL
 
-1. **Check the refresh rate.** At 60 Hz every sixth call is skipped, which keeps the 50 Hz tempo. The rate comes from bit 1 of `$FF820A`, except on a Falcon with a VGA monitor. That bit says 50 Hz there although the screen runs at 60 Hz, so the player always uses 60 Hz. Init reads the monitor type from the top two bits of `$FF8006`. **[tested]**
+1. **Check the refresh rate.** At 60 Hz every sixth call is skipped, which keeps the 50 Hz tempo. The rate comes from bit 1 of `$FF820A`, except on a TT and on a Falcon with a VGA monitor. The screen runs at 60 Hz there even if that bit says 50 Hz, so the player always uses 60 Hz. On a Falcon, init reads the monitor type from the top two bits of `$FF8006`. **[tested]**
 2. **Count down to the next row.** At zero, read a row for all four channels and move to the next row. After 64 rows, move to the next position. After the last position, go to the restart position.
 3. **Update the three chip voices:** volume envelope, arpeggio, double note, vibrato, glide and pitch envelope.
 4. **Write PSG registers 0-10.** The method depends on the machine that init found:
@@ -243,7 +243,7 @@ Other effect numbers are ignored.
 
 - **No check for STE.** On a plain ST, a tune with samples gives a bus error at the first sample. A tune without samples can be used on an ST.
 - **No version check.** Tunes for the older 0.74 player (version word `$0070`) store sounds in another format. They must be converted first, or they sound wrong.
-- **Only 50 and 60 Hz are handled.** In high resolution (about 71 Hz) the tempo is wrong. So is a custom VGA mode on a Falcon that does not run at 60 Hz.
+- **Only 50 and 60 Hz are handled.** In high resolution (about 71 Hz) the tempo is wrong. So is a mode on a TT or on a Falcon with VGA that does not run at 60 Hz.
 - **One tune at a time**, because the voices and the tune are part of the player's memory.
 - **Sounds and pitch envelopes must be in the first 32 KB of the tune**, because their offsets are used as signed 16-bit values. Tunes saved by v0.89 are within that limit, except for sound `20` (issue #6).
 
@@ -272,7 +272,7 @@ These come from v0.89 and are also in `player.s`:
 ## How this was checked
 
 - **The player** was run in a 68000 emulator with `elof.tun` and `elof_mix.tun`, 4,000 VBLs each at 50 and 60 Hz, and at two memory addresses. This was before the Falcon support was added.
-- **The Falcon support** was tested in Hatari with EmuTOS as ST, STE, TT and Falcon, with a build made with GNU as. On ST, STE and TT the player writes the same values to the sound chip as before, VBL by VBL. The Falcon was run with an RGB and a VGA monitor. The VGA tempo was checked by counting skipped VBLs, not by ear, because Hatari runs its VGA screen at 50 Hz.
+- **The Falcon support** was tested in Hatari with EmuTOS as ST, STE, TT and Falcon, with a build made with GNU as. On ST, STE and TT the player writes the same values to the sound chip as before, VBL by VBL. The Falcon was run with an RGB and a VGA monitor. The tempo on the TT and on VGA was checked by counting skipped VBLs, not by ear.
 - **`playtun.s`** was assembled with GNU as and run with a simple stand-in for GEMDOS, to see which calls it makes. It was not run under TOS.
 - **CPU time** is the emulator's cycle count from before the Falcon support, plus the 74 cycles it adds on an ST. It leaves out the ST's memory wait states, so real hardware is slightly slower.
 - **Not tested here:** the vasm build scripts, sound by ear, and real hardware.

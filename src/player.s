@@ -28,6 +28,7 @@ FIX_60HZ	equ	1
 p_cookies	equ	$5a0
 
 ; --- Machine, the high word of the _MCH cookie ---
+MACHINE_TT	equ	2
 MACHINE_FALCON	equ	3
 
 ; --- Hardware registers ---
@@ -180,13 +181,13 @@ player_init:			; $006a
 	move.b	#1,ST_TICKS(a4)
 	rts
 
-; Find out how to write to the PSG and if the monitor is VGA, from the high word of the _MCH cookie: 0 = ST, 1 = STE,
+; Find out how to write to the PSG and if the screen always runs at 60 Hz, from the high word of the _MCH cookie: 0 = ST, 1 = STE,
 ; 2 = TT, 3 = Falcon. Higher values are clones, where writing one by one is always safe.
 ; The top two bits of FALCON_MONITOR: 0 = mono, 1 = RGB, 2 = VGA, 3 = TV.
 ; Needs supervisor mode. Changes no registers.
 player_detect_machine:			; $00fc
 	movem.l	d0-d1/a0-a1,-(sp)
-	lea	player_vga(pc),a1
+	lea	player_always_60hz(pc),a1
 	move.w	#0,(a1)
 	lea	player_psg_loop(pc),a1
 	move.w	#0,(a1)
@@ -200,8 +201,9 @@ player_detect_machine:			; $00fc
 	cmpi.l	#$5f4d4348,d0	; "_MCH"
 	bne.s	.next
 	swap	d1
-	cmpi.w	#MACHINE_FALCON,d1
+	cmpi.w	#MACHINE_TT,d1
 	blo.s	.exit
+	beq.s	.is_60hz
 	move.w	#1,(a1)
 	cmpi.w	#MACHINE_FALCON,d1
 	bne.s	.exit		; a clone may not have FALCON_MONITOR
@@ -209,7 +211,8 @@ player_detect_machine:			; $00fc
 	andi.b	#$c0,d0
 	cmpi.b	#$80,d0
 	bne.s	.exit
-	lea	player_vga(pc),a1
+.is_60hz:
+	lea	player_always_60hz(pc),a1
 	move.w	#1,(a1)
 .exit:
 	movem.l	(sp)+,d0-d1/a0-a1
@@ -217,8 +220,8 @@ player_detect_machine:			; $00fc
 
 ; Play one VBL of the tune. At 60 Hz, every sixth call is skipped to keep the tempo.
 ; Changes d0-d7/a0-a6.
-player_replay:			; $0154
-	move.w	player_vga(pc),d0
+player_replay:			; $0156
+	move.w	player_always_60hz(pc),d0
 	bne.s	.is_60hz
 	btst	#1,SHIFTER_SYNC.w
 	bne.s	player_replay_tick
@@ -233,11 +236,11 @@ player_replay:			; $0154
 	bcs.s	player_replay_tick
 	rts
 
-player_60hz_counter:			; $016e
+player_60hz_counter:			; $0170
 	dc.w	0
 
 ; Reads a new row when the tick counter reaches 0.
-player_replay_tick:			; $0170
+player_replay_tick:			; $0172
 	lea	song_data(pc),a0
 	move.l	SONG_STATE(a0),a4
 	adda.l	a0,a4
@@ -280,7 +283,7 @@ player_replay_tick:			; $0170
 	bsr.w	player_start_sample
 
 ; Update the voices and write all PSG registers.
-player_replay_update:			; $01f4
+player_replay_update:			; $01f6
 	lea	voice_1(pc),a6
 	bsr.w	player_update_voice
 	lea	voice_2(pc),a6
@@ -294,7 +297,7 @@ player_replay_update:			; $01f4
 ; Write PSG registers 0-10. The ST, STE and TT repeat the two PSG addresses up to $FF88FF,
 ; so one movem can write them all. The Falcon does not: there it gives a bus error.
 ; Changes d0-d7/a0-a3.
-player_write_psg:			; $0216
+player_write_psg:			; $0218
 	lea	psg_registers(pc),a0
 	move.w	player_psg_loop(pc),d0
 	bne.s	.one_by_one
@@ -315,7 +318,7 @@ player_write_psg:			; $0216
 	rts
 
 ; Same, but the row comes from the caller instead of the tune.
-player_play_row:			; $024a
+player_play_row:			; $024c
 	lea	player_channel_mask(pc),a2
 	move.b	d0,(a2)
 	lea	player_row_ptr(pc),a2
@@ -380,10 +383,10 @@ player_play_row:			; $024a
 	lea	voice_4(pc),a3
 	rts
 
-player_row_ptr:			; $032c
+player_row_ptr:			; $032e
 	dc.l	0
 
-player_channel_mask:			; $0330
+player_channel_mask:			; $0332
 	dc.w	0
 
 ;======================================================================
@@ -391,7 +394,7 @@ player_channel_mask:			; $0330
 ;======================================================================
 
 ; Read one channel event. In: a0 = song, a1 = event, a6 = voice
-player_read_channel:			; $0332
+player_read_channel:			; $0334
 	moveq	#0,d0
 	move.b	(a1)+,d0
 	bmi.s	.skip
@@ -428,7 +431,7 @@ player_read_channel:			; $0332
 	move.b	#0,V_VIB_DEPTH(a6)
 
 ; Velocity is in the high 4 bits ($F = full volume, 0 = no change), fx in the low 4.
-player_read_velocity_fx:			; $03a4
+player_read_velocity_fx:			; $03a6
 	move.b	(a1)+,d0
 	move.b	d0,d1
 	andi.b	#$f,d0
@@ -465,7 +468,7 @@ player_read_velocity_fx:			; $03a4
 ; Start a sample on channel 4 with STE DMA sound (12.5 kHz mono).
 ; In: a0 = song, a1 = sample number, a6 = voice_4
 ; NOTE: no check for STE. These registers give a bus error on a plain ST.
-player_start_sample:			; $0408
+player_start_sample:			; $040a
 	moveq	#0,d0
 	move.b	(a1)+,d0
 	beq.s	.exit
@@ -497,7 +500,7 @@ player_start_sample:			; $0408
 .exit:
 	rts
 
-unused_player_get_period:			; $0464
+unused_player_get_period:			; $0466
 	lea	note_period_table(pc),a3
 	lsl.w	#1,d0
 	move.w	0(a3,d0.w),d1
@@ -505,7 +508,7 @@ unused_player_get_period:			; $0464
 	rts
 
 ; Set the period from V_NOTE.
-player_set_note_period:			; $0474
+player_set_note_period:			; $0476
 	moveq	#0,d0
 	move.b	V_NOTE(a6),d0
 	lea	note_period_table(pc),a3
@@ -515,7 +518,7 @@ player_set_note_period:			; $0474
 	rts
 
 ; Set the period from V_CURRENT_NOTE (after arpeggio and double note).
-player_set_current_period:			; $048a
+player_set_current_period:			; $048c
 	moveq	#0,d0
 	move.b	V_CURRENT_NOTE(a6),d0
 	lea	note_period_table(pc),a3
@@ -529,7 +532,7 @@ player_set_current_period:			; $048a
 ;======================================================================
 
 ; Fx 0: arpeggio. Data = two intervals in semitones
-fx0_arpeggio:			; $04a0
+fx0_arpeggio:			; $04a2
 	move.b	(a1)+,d0
 	move.b	d0,d1
 	andi.b	#$f0,d0
@@ -542,31 +545,31 @@ fx0_arpeggio:			; $04a0
 	move.b	#1,V_ARP_ON(a6)
 	rts
 
-unused_fx_set_volume:			; $04c6
+unused_fx_set_volume:			; $04c8
 	move.b	(a1)+,V_VELOCITY(a6)
 	rts
 
 ; Fx 1: raise the pitch. Data = amount
-fx1_portamento_up:			; $04cc
+fx1_portamento_up:			; $04ce
 	moveq	#0,d0
 	move.b	(a1)+,d0
 	sub.w	d0,V_PORTAMENTO(a6)
 	rts
 
 ; Fx 2: lower the pitch. Data = amount
-fx2_portamento_down:			; $04d6
+fx2_portamento_down:			; $04d8
 	moveq	#0,d0
 	move.b	(a1)+,d0
 	add.w	d0,V_PORTAMENTO(a6)
 	rts
 
 ; Fx 5: play one octave higher. Data = number of VBLs
-fx5_double_note:			; $04e0
+fx5_double_note:			; $04e2
 	move.b	(a1)+,V_DOUBLE_NOTE(a6)
 	rts
 
 ; Fx 7: PSG hardware envelope as a bass sound. Data = envelope period
-fx7_buzz_bass_1:			; $04e6
+fx7_buzz_bass_1:			; $04e8
 	move.b	#$b,PSG_SELECT.w
 	move.b	(a1)+,PSG_WRITE.w
 	move.b	#$c,PSG_SELECT.w
@@ -576,7 +579,7 @@ fx7_buzz_bass_1:			; $04e6
 	rts
 
 ; Fx 8: meant to play without the tone, but the pitch envelope turns it on again.
-fx8_buzz_bass_2:			; $050a
+fx8_buzz_bass_2:			; $050c
 	move.b	#$b,PSG_SELECT.w
 	move.b	(a1)+,PSG_WRITE.w
 	move.b	#$c,PSG_SELECT.w
@@ -586,7 +589,7 @@ fx8_buzz_bass_2:			; $050a
 	move.b	#0,V_MIXER(a6)
 	rts
 
-unused_fx_set_pitch_env:			; $0534
+unused_fx_set_pitch_env:			; $0536
 	move.b	(a1)+,V_PITCH_ENV(a6)
 	moveq	#0,d0
 	move.b	V_PITCH_ENV(a6),d0
@@ -601,7 +604,7 @@ unused_fx_set_pitch_env:			; $0534
 	rts
 
 ; Fx 4: vibrato. Data = speed, depth
-fx4_vibrato:			; $0558
+fx4_vibrato:			; $055a
 	move.b	(a1)+,d0
 	move.b	d0,d1
 	andi.b	#$f0,d0
@@ -614,13 +617,13 @@ fx4_vibrato:			; $0558
 	rts
 
 ; Fx F: tempo. Data = VBLs per row
-fxf_tempo:			; $057c
+fxf_tempo:			; $057e
 	move.b	(a1),ST_SPEED(a4)
 	move.b	(a1)+,ST_TICKS(a4)
 	rts
 
 ; Fx A: unfinished glide. The step doubles on every VBL and is never stopped.
-fxa_glide:			; $0586
+fxa_glide:			; $0588
 	move.b	(a1)+,d0
 	move.b	d0,d1
 	andi.b	#$f0,d0
@@ -634,7 +637,7 @@ fxa_glide:			; $0586
 ; SOUND OUTPUT AND ENVELOPES
 ;======================================================================
 
-player_silence:			; $059e
+player_silence:			; $05a0
 	lea	psg_registers(pc),a1
 	move.b	#0,$22(a1)
 	move.b	#0,$26(a1)
@@ -642,7 +645,7 @@ player_silence:			; $059e
 	rts
 
 ; Combine period, volume and noise from the three voices into the PSG registers.
-player_build_psg_registers:			; $05b6
+player_build_psg_registers:			; $05b8
 	lea	psg_registers(pc),a1
 	move.b	#$ff,$1e(a1)
 	lea	voice_1(pc),a6
@@ -702,7 +705,7 @@ player_build_psg_registers:			; $05b6
 	rts
 
 ; Update one voice: envelopes, arpeggio, vibrato and glide. In: a6 = voice
-player_update_voice:			; $069a
+player_update_voice:			; $069c
 	subq.b	#1,V_VOL_COUNT(a6)
 	bpl.s	.skip4
 	move.b	V_VOL_SPEED(a6),V_VOL_COUNT(a6)
@@ -807,7 +810,7 @@ player_update_voice:			; $069a
 
 ; Digidrum replay for a plain ST, driven by a timer. Not referenced.
 ; USP = sample data. Plays on PSG channel C.
-digidrum_timer_handler:			; $07a6
+digidrum_timer_handler:			; $07a8
 	addi.w	#$123,PALETTE_0.w
 	pea	(a0)
 	move.l	usp,a0
@@ -829,26 +832,26 @@ digidrum_timer_handler:			; $07a6
 ;======================================================================
 
 ; 1 = write the PSG registers one by one (Falcon), 0 = with movem.
-player_psg_loop:			; $07d8
+player_psg_loop:			; $07da
 	dc.w	0
 
-; 1 = Falcon with a VGA monitor, which runs at 60 Hz whatever SHIFTER_SYNC says.
-player_vga:			; $07da
+; 1 = TT, or Falcon with a VGA monitor. They run at 60 Hz whatever SHIFTER_SYNC says.
+player_always_60hz:			; $07dc
 	dc.w	0
 
-digidrum_samples_left:			; $07dc
+digidrum_samples_left:			; $07de
 	dc.w	0
 
 ; Written by player_write_psg: a register number word, then a word with the value
 ; in its high byte. Only the first 11 registers (44 bytes) are used.
-psg_registers:			; $07de
+psg_registers:			; $07e0
 	dc.w	$0000,$0000,$0101,$0000,$0202,$0000,$0303,$0000
 	dc.w	$0404,$0000,$0505,$0000,$0606,$0000,$0707,$f8ff
 	dc.w	$0808,$0000,$0909,$0000,$0a0a,$0000,$0000,$0000
 	dc.w	$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000
 
 ; PSG period for each note.
-note_period_table:			; $081e
+note_period_table:			; $0820
 	dc.w	$0eee,$0e17,$0d4d,$0c8e,$0bd9,$0b2f,$0a8e,$09f7
 	dc.w	$0967,$08e0,$0861,$07e8,$0777,$070b,$06a6,$0647
 	dc.w	$05ec,$0597,$0547,$04fb,$04b3,$0470,$0430,$03f4
@@ -863,24 +866,24 @@ note_period_table:			; $081e
 	dc.w	$0017,$0016,$0015,$0013,$0012,$0011,$0010,$000f
 
 ; Voice data, see the V_ constants.
-voice_1:			; $08de
+voice_1:			; $08e0
 	dc.w	$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000
 	dc.w	$00ff,$0100,$0000,$0000,$0000,$0000,$0000,$0000
 	dc.w	$0000,$0000,$00fd,$0000,$0000,$0000
 
-voice_2:			; $090a
+voice_2:			; $090c
 	dc.w	$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000
 	dc.w	$00ff,$0100,$0000,$0000,$0000,$0000,$0000,$0000
 	dc.w	$0000,$0000,$00fd,$0000,$0000,$0000
 
-voice_3:			; $0936
+voice_3:			; $0938
 	dc.w	$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000
 	dc.w	$00ff,$0100,$0000,$0000,$0000,$0000,$0000,$0000
 	dc.w	$0000,$0000,$00fd,$0000,$0000,$0000
 
 ; Channel 4 only uses the first 10 bytes.
-voice_4:			; $0962
+voice_4:			; $0964
 	dc.w	$0000,$0000,$0000,$0000,$0000
 
 ; The .TUN file must be placed here, directly after the player.
-song_data:			; $096c
+song_data:			; $096e
