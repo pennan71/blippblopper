@@ -162,6 +162,7 @@ MACHINE_FALCON	equ	3
 PATTERN_SIZE	equ	$340
 ROW_SIZE	equ	13
 NAME_SIZE	equ	18
+HARDWARE_NAME_SIZE	equ	15
 SCREEN_LINE	equ	160
 
 	TEXT
@@ -1222,9 +1223,19 @@ open_system_info_window:			; $00e0e
 .skip1:
 	move.b	#$36,txt_sync_rate
 .skip2:
-	move.l	#3,d0
+	moveq	#0,d0
+	move.b	machine_type,d0
+	mulu.w	#HARDWARE_NAME_SIZE,d0
+	lea	hardware_names,a0
+	adda.l	d0,a0
+	lea	txt_hardware,a1
+	moveq	#HARDWARE_NAME_SIZE-1,d0
+.copy_name:
+	move.b	(a0)+,(a1)+
+	dbra	d0,.copy_name
+	move.l	#2,d0
 	move.l	#5,d1
-	move.l	#$c,d2
+	move.l	#$e,d2
 	move.l	#$d,d3
 	move.l	#1,d4
 	lea	txt_system_config,a0
@@ -8830,25 +8841,40 @@ txt_muzak_greetings:			; $09d02
 	dc.b	"--------------------------------------",0
 
 txt_system_config:			; $09dc4
-	dc.b	"- SYSTEM CONFIGURATION -",1,1
-	dc.b	"TOS VERSION: "
+	dc.b	"  - SYSTEM CONFIGURATION -",1,1
+	dc.b	"  HARDWARE: "
+
+; Filled in from hardware_names when the window is opened.
+txt_hardware:
+	dcb.b	HARDWARE_NAME_SIZE,$20
+	dc.b	1
+	dc.b	"  TOS VERSION: "
 
 txt_tos_major:			; $09deb
 	dc.b	"0."
 
 txt_tos_minor:			; $09ded
 	dc.b	"00",1
-	dc.b	"TOTAL MEMORY: "
+	dc.b	"  TOTAL MEMORY: "
 
 txt_memory_mb:			; $09dfe
 	dc.b	"00."
 
 txt_memory_fraction:			; $09e01
 	dc.b	"0 MB",1
-	dc.b	"SYNC MODE: "
+	dc.b	"  SYNC MODE: "
 
 txt_sync_rate:			; $09e11
 	dc.b	"00 HZ",0,0
+
+; Indexed by machine_type. The font has no lower case letters.
+; Each name is HARDWARE_NAME_SIZE characters long.
+hardware_names:
+	dc.b	"ATARI ST       "
+	dc.b	"ATARI STE      "
+	dc.b	"ATARI TT       "
+	dc.b	"ATARI FALCON030"
+	even
 
 pattern_line_texts:			; $09e18
 	dc.b	$01,$86,"00 ---000000 ---000000 ---000000 00000",0
@@ -9251,7 +9277,7 @@ zones_disk_error:			; $0b852
 zones_system_info:			; $0b880
 	dc.w	136,109,168,119
 	dc.l	close_window
-	dc.w	48,5,256,128
+	dc.w	32,5,272,128
 	dc.l	zone_ignore
 	dc.w	0,0,320,200
 	dc.l	flash_screen
