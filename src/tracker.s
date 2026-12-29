@@ -146,6 +146,10 @@ WIN_EXCEPTION	equ	$a
 WIN_NOT_IMPLEMENTED	equ	$b
 WIN_SAVE_NOTE	equ	$c
 
+; --- Error numbers for show_disk_error ---
+ERR_READ_FAULT	equ	-11	; the GEMDOS number for a read fault
+ERR_DISK_FULL	equ	-91	; GEMDOS on TOS has no number for this, MiNT uses -91
+
 ; --- play_mode ---
 PLAY_STOPPED	equ	0
 PLAY_SONG	equ	1
@@ -159,6 +163,7 @@ MACHINE_TT	equ	2
 MACHINE_FALCON	equ	3
 
 ; --- Sizes ---
+TUNE_FILE_SIZE	equ	$a8e0
 PATTERN_SIZE	equ	$340
 ROW_SIZE	equ	13
 NAME_SIZE	equ	18
@@ -1561,6 +1566,10 @@ show_disk_error:			; $01278
 	bne.s	.skip6
 	lea	txt_err_not_a_tune,a0
 .skip6:
+	cmp.w	#ERR_DISK_FULL,d0
+	bne.s	.skip7
+	lea	txt_err_disk_full,a0
+.skip7:
 	addi.w	#$10,text_row
 	bsr.w	print_window_text
 	move.w	error_number,d0
@@ -4073,11 +4082,13 @@ btn_load:			; $03814
 	move.l	#$ffffffb0,d0
 	bra.w	show_disk_error
 .skip1:
-	move.l	#$a8dc,d0
+	move.l	#TUNE_FILE_SIZE-4,d0
 	lea	song_data+4,a0
 	bsr.w	file_read
 	tst.l	d0
 	bmi.w	show_disk_error
+	cmpi.l	#TUNE_FILE_SIZE-4,d0
+	bne.w	load_too_short
 	bsr.w	file_close
 	tst.l	d0
 	bmi.w	show_disk_error
@@ -4113,6 +4124,12 @@ load_done:			; $03908
 	move.b	#0,vbl_flag
 	bra.w	main_loop
 
+; Fread gives fewer bytes than asked for, and no error, when the file ends too early.
+load_too_short:
+	bsr.w	file_close
+	move.l	#ERR_READ_FAULT,d0
+	bra.w	show_disk_error
+
 ; The cheat sequence was typed: allow saving. See cheat_key_sequence.
 cheat_enable_save:			; $0392a
 	move.b	#1,save_enabled
@@ -4135,11 +4152,13 @@ save_tune:			; $03936
 	bsr.w	file_create
 	tst.l	d0
 	bmi.w	show_disk_error
-	move.l	#$a8e0,d0
+	move.l	#TUNE_FILE_SIZE,d0
 	lea	song_data,a0
 	bsr.w	file_write
 	tst.l	d0
 	bmi.w	show_disk_error
+	cmpi.l	#TUNE_FILE_SIZE,d0
+	bne.w	save_disk_full
 	bsr.w	file_close
 	tst.l	d0
 	bmi.w	show_disk_error
@@ -4172,6 +4191,12 @@ save_done:			; $039f6
 	move.b	saved_border_on,border_on
 	move.b	#0,vbl_flag
 	bra.w	main_loop
+
+; Fwrite gives fewer bytes than asked for, and no error, when the disk is full.
+save_disk_full:
+	bsr.w	file_close
+	move.l	#ERR_DISK_FULL,d0
+	bra.w	show_disk_error
 
 unused_path_buffer:			; $03a14
 	dc.w	$413a
@@ -8457,6 +8482,9 @@ txt_err_read:			; $08058
 
 txt_err_not_a_tune:			; $0806e
 	dc.b	"WHAT? THIS IS NO .TUN FILE!!!",1,0
+
+txt_err_disk_full:
+	dc.b	"OH NO! THE DISK IS FULL!!!",1,0
 
 txt_error_no:			; $0808d
 	dc.b	"ERROR NO: -"
