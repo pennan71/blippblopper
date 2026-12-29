@@ -214,11 +214,16 @@ find_mch_cookie:			; $00082
 
 ; The high word of the cookie is the machine: 0 = ST, 1 = STE and Mega STE, 2 = TT,
 ; 3 = Falcon. Higher values are clones, which may lack DMA sound: treat them as an ST.
+; From the Falcon and up, the player must write the PSG registers one by one.
 check_mch_value:			; $00092
 	move.w	(a0),d0
 	beq.s	machine_is_st
 	cmpi.w	#MACHINE_FALCON,d0
+	blo.s	.set_type
+	move.w	#1,player_psg_loop
+	cmpi.w	#MACHINE_FALCON,d0
 	bhi.s	machine_is_st
+.set_type:
 	move.b	d0,machine_type
 	move.l	#ste_raster_bars,first_raster_bar_handler
 	cmpi.w	#MACHINE_TT,d0
@@ -9896,9 +9901,30 @@ player_replay_update:			; $36b8c
 	lea	voice_3(pc),a6
 	bsr.w	player_update_voice
 	bsr.w	player_build_psg_registers
+	bsr.w	player_write_psg
+	rts
+
+; Write PSG registers 0-10. The ST, STE and TT repeat the two PSG addresses up to $FF88FF,
+; so one movem can write them all. The Falcon does not: there it gives a bus error.
+; Changes d0-d7/a0-a3.
+player_write_psg:
 	lea	psg_registers(pc),a0
+	move.w	player_psg_loop(pc),d0
+	bne.s	.one_by_one
 	movem.l	(a0),d0-d7/a1-a3
 	movem.l	d0-d7/a1-a3,PSG_SELECT.w
+	rts
+.one_by_one:
+	lea	PSG_SELECT.w,a1
+	moveq	#11-1,d0
+	move.w	sr,-(sp)
+	ori.w	#$700,sr	; no interrupt may select another register in between
+.loop:
+	move.b	(a0),(a1)	; register number
+	move.b	2(a0),2(a1)	; value
+	addq.l	#4,a0
+	dbra	d0,.loop
+	move.w	(sp)+,sr
 	rts
 
 player_play_row:			; $36bb8
@@ -9945,9 +9971,7 @@ player_play_row:			; $36bb8
 	move.b	#0,V_VOLUME(a3)
 .skip4:
 	bsr.w	player_build_psg_registers
-	lea	psg_registers(pc),a0
-	movem.l	(a0),d0-d7/a1-a3
-	movem.l	d0-d7/a1-a3,PSG_SELECT.w
+	bsr.w	player_write_psg
 	move.l	player_row_ptr(pc),a0
 	move.b	#$ff,(a0)+
 	move.b	#0,(a0)+
@@ -10394,6 +10418,10 @@ digidrum_timer_handler:			; $3711e
 .skip:
 	move.l	(sp)+,a0
 	rte
+
+; 1 = write the PSG registers one by one (Falcon), 0 = with movem.
+player_psg_loop:
+	dc.w	0
 
 digidrum_samples_left:			; $37150
 	dc.w	0

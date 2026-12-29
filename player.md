@@ -7,11 +7,11 @@ How to use `src/player.s`, the replay routine that plays `.TUN` files, and `src/
 | Version | The Blipp Blopper Muzak Routine 0.78a, by Niclas Pennskog |
 | Origin | Extracted from the disassembly of The Blipp Blopper v0.89 (`src/tracker.s`) |
 | Plays | `.TUN` files from v0.89 (version word `$0089`) |
-| Machine | Atari ST or STE. Tunes that use samples on channel 4 need DMA sound (STE) |
-| Size | 2,278 bytes (`$8E6`), plus the tune (43,232 bytes) |
-| CPU time | About 3,100 cycles per VBL on average, at most about 6,200 (under 4 % of a 50 Hz frame at 8 MHz) |
+| Machine | Atari ST, STE, TT or Falcon. Tunes that use samples on channel 4 need DMA sound (not on a plain ST) |
+| Size | 2,368 bytes (`$940`), plus the tune (43,232 bytes) |
+| CPU time | About 3,150 cycles per VBL on average on an ST, at most about 6,250 (under 4 % of a 50 Hz frame at 8 MHz) |
 
-Text marked **[tested]** was checked by running the player in a 68000 emulator with the two tunes in `tunes/`. Everything else about the code comes from reading the source. Nothing here was tested on a real ST or STE. See [How this was checked](#how-this-was-checked).
+Text marked **[tested]** was checked by running the player in an emulator. Everything else about the code comes from reading the source. Nothing here was tested on real hardware. See [How this was checked](#how-this-was-checked).
 
 ## Contents
 
@@ -47,7 +47,7 @@ Run `bin\playtun.prg` on an STE or in an STE emulator. It plays `tunes\elof_mix.
 | `build_playtun.cmd` | `vasmm68k_mot -m68000 -Ftos -nosym -o bin\playtun.prg src\playtun.s` | A TOS program |
 
 - **Build the player first.** `playtun.s` includes `bin\player.bin`.
-- **Keep `-no-opt` for the player.** The entry points are at fixed offsets, and each is a four-byte `bra.w`. If the assembler shortens anything, the offsets can move. A correct `player.bin` is exactly 2,278 bytes.
+- **Keep `-no-opt` for the player.** The entry points are at fixed offsets, and each is a four-byte `bra.w`. If the assembler shortens anything, the offsets can move. A correct `player.bin` is exactly 2,368 bytes.
 - **`-no-opt` is not needed for `playtun.s`**, because the player is included there as finished binary data.
 
 `FIX_60HZ` at the top of `player.s` controls the fix for [issue #4](https://github.com/pennan71/blippblopper/issues/4):
@@ -70,7 +70,7 @@ tune	incbin	"tune.tun"
 - `muzak` must be at an even address.
 - The code is position independent, so it can be loaded anywhere without relocation. **[tested]**
 - It must be in RAM, because the player writes to its own variables and to the playback state in the tune.
-- Setting the VBL queue and writing to the sound chip need supervisor mode.
+- Init, setting the VBL queue and writing to the sound chip need supervisor mode. Init looks for the `_MCH` cookie through `$5A0`.
 
 ### Start
 
@@ -119,7 +119,7 @@ All offsets are from the start of `player.bin`.
 
 | Offset | Function | Input | Registers changed |
 |---|---|---|---|
-| `+0` | Init. Resets the three chip voices | None | `a0-a2/a4/a6` **[tested]** |
+| `+0` | Init. Finds out if it runs on a Falcon and resets the three chip voices. Call it in supervisor mode | None | `a0-a2/a4/a6` **[tested]** |
 | `+16` | Play one VBL of the tune | None | `d0-d7/a0-a4/a6` **[tested]** |
 | `+20` | Play a row supplied by the caller | `d0`, `a0`, `a1`, see below | `d0-d7/a0-a4/a6` **[tested]** |
 | `+28` | Clear the volumes in the player's own table | None | `a1` **[tested]** |
@@ -185,7 +185,9 @@ To play another tune, change the second `incbin`. The tune must have version wor
 1. **Check the sync mode.** At 60 Hz every sixth call is skipped, which keeps the 50 Hz tempo. **[tested]**
 2. **Count down to the next row.** At zero, read a row for all four channels and move to the next row. After 64 rows, move to the next position. After the last position, go to the restart position.
 3. **Update the three chip voices:** volume envelope, arpeggio, double note, vibrato, glide and pitch envelope.
-4. **Write PSG registers 0-10** with a single `movem.l` to `$FF8800`-`$FF882B`.
+4. **Write PSG registers 0-10.** The method depends on the machine that init found:
+   - **ST, STE and TT:** a single `movem.l` to `$FF8800`-`$FF882B`. It relies on the two sound chip addresses being repeated up to `$FF88FF`.
+   - **Falcon:** one register at a time through `$FF8800` and `$FF8802`, with interrupts off. The repeated addresses do not exist there, and writing to them gives a bus error. **[tested]** Machines with a higher `_MCH` value than the Falcon also use this method.
 
 In `elof_mix.tun` the song loops after 1,536 VBLs, or about 31 seconds at 50 Hz. **[tested]**
 
@@ -269,7 +271,8 @@ These come from v0.89 and are also in `player.s`:
 
 ## How this was checked
 
-- **The player** was run in a 68000 emulator with `elof.tun` and `elof_mix.tun`, 4,000 VBLs each at 50 and 60 Hz, and at two memory addresses. The binary was built earlier from the same source. Only comments in `player.s` have changed since.
+- **The player** was run in a 68000 emulator with `elof.tun` and `elof_mix.tun`, 4,000 VBLs each at 50 and 60 Hz, and at two memory addresses. This was before the Falcon support was added.
+- **The Falcon support** was tested in Hatari with EmuTOS as ST, STE, TT and Falcon, with a build made with GNU as. On ST, STE and TT the player writes the same values to the sound chip as before, VBL by VBL.
 - **`playtun.s`** was assembled with GNU as and run with a simple stand-in for GEMDOS, to see which calls it makes. It was not run under TOS.
-- **CPU time** is the emulator's cycle count. It leaves out the ST's memory wait states, so real hardware is slightly slower.
+- **CPU time** is the emulator's cycle count from before the Falcon support, plus the 54 cycles it adds on an ST. It leaves out the ST's memory wait states, so real hardware is slightly slower.
 - **Not tested here:** the vasm build scripts, sound by ear, and real hardware.
