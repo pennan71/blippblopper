@@ -1712,7 +1712,7 @@ show_exception:			; $0146e
 	bsr.w	print_window_text
 	tst.b	crash_is_bus_error
 	beq.s	.skip6
-	btst	#4,crash_access_info
+	btst	#4,crash_access_info+1
 	beq.s	.skip4
 	move.l	crash_access_address,d0
 	move.w	#7,d1
@@ -8727,11 +8727,9 @@ txt_title_window:			; $084be
 	dc.b	"-THE BLIPP BLOPPER!-",1
 	dc.b	"   VERSION 0.100    ",1,1
 	dc.b	"     WRITTEN BY     ",1
-	dc.b	"  NICLAS  PENNSKOG  ",1
-	dc.b	"(C) 1991 TKT/UNIT 17",1,1
-	dc.b	" FOR MATS ANDERSSON ",1
-	dc.b	"        ONLY        ",1,1
-	dc.b	"     NO SPREAD!     ",0
+	dc.b	"  NICLAS  PENNSKOG  ",1,1
+	dc.b	"    (C) 1991-2026   ",1
+	dc.b	"     TKT/UNIT 17    ",0
 
 txt_buy_real_version:			; $08569
 	dc.b	"       WELL...      ",1,1
@@ -8754,6 +8752,7 @@ txt_demo_save_note:			; $085f1
 	dc.b	" RECOGNISED BY THE  ",1
 	dc.b	" FINAL VERSION...   ",1,0,0
 
+	even
 help_page_table:			; $08688
 	dc.l	txt_about_page_2
 	dc.l	txt_help_page_1
@@ -8767,42 +8766,16 @@ txt_about_page_1:			; $086c7
 	dc.b	"                                      ",1
 	dc.b	"            DEMO VERSION              ",1
 	dc.b	"                                      ",1
-	dc.b	"  THIS DEMO VERSION IS FOR FRIENDS OF ",1
-	dc.b	"          TKT/UNIT #17 ONLY!          ",1
-	dc.b	"                                      ",1
-	dc.b	"  THE FINISHED VERSION WILL PROBABLY  ",1
-	dc.b	"             ALSO INCLUDE:            ",1
-	dc.b	"                                      ",1
-	dc.b	"          * MIDI INPUT (?)            ",1
-	dc.b	"          * NEW FILE SELECTOR (?)     ",1
-	dc.b	"          * BETTER RECORDING...       ",1
-	dc.b	"          * COMPLETED SOUNDEDITOR     ",1
-	dc.b	"          * MORE AND BETTER FX'       ",1
-	dc.b	"          * REPLAY ROUTINES           ",1
-	dc.b	"          * AND LOT'S MORE!!!         ",1
-	dc.b	"          * AND MAYBE SAMPLED DRUMS   ",1
-	dc.b	"            ON THE ST...              ",0
+	dc.b	"   THIS IS AN IMPROVED DEMO VERSION   ",1
+	dc.b	"           UPDATED IN 2026            ",1
+	dc.b	"        (35 YEAR ANNIVERSARY)         ",0
 
 txt_about_page_2:			; $089ac
-	dc.b	"        - THE BLIPP BLOPPER -         ",1
-	dc.b	"                                      ",1
-	dc.b	"            DEMO VERSION              ",1
-	dc.b	"                                      ",1
-	dc.b	"     IF YOU HAVE ANY QUESTIONS OR     ",1
-	dc.b	"     SUGGESTIONS PLEASE WRITE TO:     ",1
-	dc.b	"                                      ",1
-	dc.b	"           NICLAS PENNSKOG            ",1
-	dc.b	"           FLORAGATAN 19 C            ",1
-	dc.b	"          S-724 61 V",$8e,"STER",$8f,"S           ",1
-	dc.b	"               SWEDEN                 ",1
-	dc.b	"                                      ",1
-	dc.b	"                 OR                   ",1
-	dc.b	"                                      ",1
-	dc.b	"            MARTIN OLSSON             ",1
-	dc.b	"          TUREBERGSV",$8e,"GEN 21           ",1
-	dc.b	"          S-724 75 V",$8e,"STER",$8f,"S           ",1
-	dc.b	"               SWEDEN                 ",1
-	dc.b	"                                      ",0
+	dc.b	"        - THE BLIPP BLOPPER -         ",1,1
+	dc.b	"            DEMO VERSION              ",1,1
+	dc.b	"        OFFICIAL GITHUB REPO:         ",1
+	dc.b	"          HTTP://GITHUB.COM           ",1
+	dc.b	"        /PENNAN71/BLIPPBLOPPER        ",0
 
 txt_help_page_1:			; $08c91
 	dc.b	"          - HELP WINDOW 1 -           ",1
@@ -8987,6 +8960,7 @@ pattern_edit_line_text:			; $09ebc
 ;======================================================================
 ; VARIABLES
 ;======================================================================
+	even
 
 saved_vbl_vector:			; $09f8a
 	dc.l	0
@@ -9177,6 +9151,7 @@ font_char_offsets:			; $0b218
 ; MOUSE ZONES
 ;======================================================================
 
+	even
 ; Zone list per window, indexed by active_window.
 window_zone_table:			; $0b458
 	dc.l	zones_main_screen
@@ -9506,7 +9481,7 @@ edit_undo_buffer:			; $16068
 ;======================================================================
 ; GRAPHICS (DEGAS .PI1 PICTURES)
 ;======================================================================
-
+	even
 main_screen_pic:			; $16468
 	incbin	"data/main_screen.pi1"
 main_screen_palette	equ	main_screen_pic+2
