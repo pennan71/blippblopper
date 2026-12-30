@@ -33,6 +33,29 @@ This source code can be compiled using [vasm](https://sun.hasenbraten.de/vasm/):
 vasmm68k_mot -m68000 -Ftos -nosym -o bin\tracker.prg src\tracker.s
 ```
 
+# blipplay
+`blipplay` is a GEM program that plays `.TUN` files. It runs in a window in all resolutions, on an ST, STE, TT or Falcon.
+
+| Button | Key | What it does |
+|---|---|---|
+| Load | `L` | Choose a tune with the file selector |
+| Play | `P` | Play from the beginning, or go on after a pause |
+| Pause | `Space` | Pause, or go on after a pause |
+| Stop | `S` | Stop |
+
+Close the window or press `Q` to quit.
+
+* The name shown is the file name, as in the tracker, because a `.TUN` file has no tune name inside.
+* On a computer without DMA sound, such as a plain ST, tunes play without the samples on channel 4.
+* Only tunes in the format of version 0.89 and later can be loaded.
+
+The source is `src/blipplay.s`. It uses the compiled [player](player.md), so build that first:
+
+```bat
+build_player.cmd
+build_blipplay.cmd
+```
+
 # Screenshots
 **Main Screen**
 
