@@ -1,8 +1,8 @@
 ;======================================================================
 ; blipplay - GEM player for .TUN files from The Blipp Blopper
 ;
-; Uses the compiled replay routine (bin\player.bin), like playtun.s does.
-; Build it with build_player.cmd first, then build_blipplay.cmd.
+; Uses the compiled replay routine (bin\bliplib.bin), like playtun.s does.
+; Build it with build_bliplib.cmd first, then build_blipplay.cmd.
 ;
 ; Everything is drawn by the AES from one object tree in a window, so it runs
 ; in all resolutions. There is no resource file.
@@ -19,9 +19,9 @@ PSG_SELECT	equ	$ffff8800
 PSG_WRITE	equ	$ffff8802
 DMASND_CONTROL	equ	$ffff8901
 
-; --- Entry points in player.bin ---
-PLAYER_INIT	equ	0
-PLAYER_REPLAY	equ	16
+; --- Entry points in bliplib.bin ---
+BLIPLIB_INIT	equ	0
+BLIPLIB_REPLAY	equ	16
 
 ; --- The .TUN file ---
 TUNE_SIZE	equ	$a8e0
@@ -336,17 +336,17 @@ cmd_stop:
 cmd_play:
 	cmpi.w	#TUNE_PAUSED,tune_state
 	beq.s	resume
-	lea	player_backup,a0
-	lea	player,a1
-	move.w	#(player_end-player)/2-1,d0
-.copy_player:
+	lea	bliplib_backup,a0
+	lea	bliplib,a1
+	move.w	#(bliplib_end-bliplib)/2-1,d0
+.copy_bliplib:
 	move.w	(a0)+,(a1)+
-	dbra	d0,.copy_player
+	dbra	d0,.copy_bliplib
 	move.l	song_state,a0
 	clr.b	ST_POSITION(a0)
 	clr.b	ST_ROW(a0)
 	move.b	song_speed,ST_SPEED(a0)
-	lea	player+PLAYER_INIT,a0
+	lea	bliplib+BLIPLIB_INIT,a0
 	bsr	supexec
 resume:
 	lea	start_replay,a0
@@ -489,8 +489,8 @@ read_file:
 	moveq	#1,d0
 	rts
 
-; Check the header, because a bad offset would crash the player.
-; Out: d0 = 0 if load_buffer has a tune for this player
+; Check the header, because a bad offset would crash bliplib.
+; Out: d0 = 0 if load_buffer has a tune for bliplib
 check_tune:
 	lea	load_buffer,a0
 	cmpi.l	#TUNE_MAGIC,(a0)
@@ -514,7 +514,7 @@ check_tune:
 	moveq	#1,d0
 	rts
 
-; Without DMA sound, the player gives a bus error at the first sample.
+; Without DMA sound, bliplib gives a bus error at the first sample.
 ; Out: d0 = 0 if there were no samples
 remove_samples:
 	lea	tune,a0
@@ -733,7 +733,7 @@ vbl_replay:
 	bne.s	.play
 
 	; Not 50 Hz: use the 200 Hz counter to play 50 times a second. This is also right
-	; for the 71 Hz of a monochrome monitor, which the player itself cannot handle.
+	; for the 71 Hz of a monochrome monitor, which bliplib itself cannot handle.
 	move.l	sysvar_hz_200.w,d0
 	move.l	d0,d1
 	sub.l	last_hz_200,d0
@@ -748,16 +748,16 @@ vbl_replay:
 	subq.w	#4,d0
 	move.w	d0,replay_time
 
-	; The player skips every sixth call if it thinks this is 60 Hz. Then neither the
+	; bliplib skips every sixth call if it thinks this is 60 Hz. Then neither the
 	; tick counter nor the row has changed, and it needs one more call.
 .play:
 	move.l	song_state,a5
 	move.w	ST_TICKS(a5),-(sp)
-	jsr	player+PLAYER_REPLAY
+	jsr	bliplib+BLIPLIB_REPLAY
 	move.w	(sp)+,d0
 	cmp.w	ST_TICKS(a5),d0
 	bne.s	.done
-	jsr	player+PLAYER_REPLAY
+	jsr	bliplib+BLIPLIB_REPLAY
 	bra.s	.done
 .not_yet:
 	move.w	d0,replay_time
@@ -773,7 +773,7 @@ start_replay:
 	move.w	#1,replay_on
 	rts
 
-; Stop calling the player and turn off the sound. The entry at +28 in the player
+; Stop calling bliplib and turn off the sound. The entry at +28 in bliplib
 ; does not write to the sound chip.
 silence:
 	lea	.supervisor,a0
@@ -876,7 +876,7 @@ measure_screen:
 ; SYSTEM CALLS
 ;======================================================================
 
-; Call the routine a0 in supervisor mode. The player's init changes a4 and a6 too.
+; Call the routine a0 in supervisor mode. bliplib's init changes a4 and a6 too.
 supexec:
 	movem.l	d3-d7/a3-a6,-(sp)
 	move.l	a0,-(sp)
@@ -1005,15 +1005,15 @@ alert_no_vbl_slot:
 	dc.b	"[3][Another program uses all|slots in the VBL queue.|blipplay cannot start.][ Quit ]",0
 	even
 
-; An untouched copy of the player. It is copied over the one that plays when a tune
-; starts from the beginning, because init does not reset all of the player's variables.
-player_backup:
-	incbin	"..\bin\player.bin"
+; An untouched copy of bliplib. It is copied over the one that plays when a tune
+; starts from the beginning, because init does not reset all of bliplib's variables.
+bliplib_backup:
+	incbin	"..\bin\bliplib.bin"
 
-; The tune must come directly after the player.
-player:
-	incbin	"..\bin\player.bin"
-player_end:
+; The tune must come directly after bliplib.
+bliplib:
+	incbin	"..\bin\bliplib.bin"
+bliplib_end:
 tune:
 	ds.b	TUNE_SIZE
 
@@ -1049,7 +1049,7 @@ has_dma_sound:
 	ds.w	1
 screen_50hz:
 	ds.w	1
-replay_on:				; 1 = vbl_replay calls the player
+replay_on:				; 1 = vbl_replay calls bliplib
 	ds.w	1
 replay_time:				; 200 Hz ticks since the last call
 	ds.w	1
