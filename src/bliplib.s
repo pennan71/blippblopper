@@ -1,5 +1,5 @@
 ;======================================================================
-; The Blipp Blopper Muzak Routine 0.78a, written by Niclas Pennskog
+; bliplib - The Blipp Blopper Muzak Routine 0.78a, written by Niclas Pennskog
 ;
 ; Extracted from the disassembly of The Blipp Blopper v0.89 (tracker.s).
 ; Plays .TUN files saved by v0.89 (version word $0089).
@@ -8,13 +8,13 @@
 ; The code is position independent: no relocation is needed.
 ;
 ; Build the replay file:
-;	vasmm68k_mot -m68000 -no-opt -Fbin -o player.bin player.s
+;	vasmm68k_mot -m68000 -no-opt -Fbin -o bliplib.bin bliplib.s
 ;
-; Usage, in supervisor mode, with the tune directly after the player:
+; Usage, in supervisor mode, with the tune directly after bliplib:
 ;	jsr	muzak			; init
 ;	move.l	#muzak+16,$4d2		; replay from the VBL queue
 ; muzak
-;	incbin	"player.bin"
+;	incbin	"bliplib.bin"
 ;	incbin	"tune.tun"
 ;
 ; Offsets: +0 init, +16 replay, +20 play row (used by the tracker), +28 silence
@@ -885,5 +885,5 @@ voice_3:			; $0938
 voice_4:			; $0964
 	dc.w	$0000,$0000,$0000,$0000,$0000
 
-; The .TUN file must be placed here, directly after the player.
+; The .TUN file must be placed here, directly after bliplib.
 song_data:			; $096e

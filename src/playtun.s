@@ -27,7 +27,7 @@
 
 save_sp	ds.l	1
 
-muzak	incbin	"..\bin\player.bin"
+muzak	incbin	"..\bin\bliplib.bin"
 	incbin	"..\tunes\elof_mix.tun"
 	even
 

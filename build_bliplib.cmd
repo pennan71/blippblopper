@@ -1,0 +1,1 @@
+vasmm68k_mot -m68000 -no-opt -Fbin -o bin\bliplib.bin src\bliplib.s

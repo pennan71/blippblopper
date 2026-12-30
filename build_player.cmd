@@ -1,1 +1,0 @@
-vasmm68k_mot -m68000 -no-opt -Fbin -o bin\player.bin src\player.s
