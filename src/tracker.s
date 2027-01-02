@@ -147,7 +147,13 @@ WIN_NOT_IMPLEMENTED	equ	$b
 WIN_SAVE_NOTE	equ	$c
 
 ; --- Error numbers for show_disk_error ---
-ERR_READ_FAULT	equ	-11	; the GEMDOS number for a read fault
+ERR_DRIVE_NOT_READY	equ	-2	; the BIOS numbers, down to ERR_READ_FAULT
+ERR_CRC		equ	-4
+ERR_SEEK	equ	-6
+ERR_UNKNOWN_MEDIA	equ	-7
+ERR_SECTOR_NOT_FOUND	equ	-8
+ERR_WRITE_FAULT	equ	-10
+ERR_READ_FAULT	equ	-11
 ERR_FILE_NOT_FOUND	equ	-33	; the GEMDOS number
 ERR_DISK_FULL	equ	-91	; GEMDOS on TOS has no number for this, MiNT uses -91
 
@@ -1584,6 +1590,25 @@ show_disk_error:			; $01278
 	bne.s	.skip7
 	lea	txt_err_disk_full,a0
 .skip7:
+	cmp.w	#ERR_DRIVE_NOT_READY,d0
+	bne.s	.skip8
+	lea	txt_err_drive_not_ready,a0
+.skip8:
+	cmp.w	#ERR_WRITE_FAULT,d0
+	bne.s	.skip9
+	lea	txt_err_write,a0
+.skip9:
+	cmp.w	#ERR_CRC,d0
+	beq.s	.bad_disk
+	cmp.w	#ERR_SEEK,d0
+	beq.s	.bad_disk
+	cmp.w	#ERR_UNKNOWN_MEDIA,d0
+	beq.s	.bad_disk
+	cmp.w	#ERR_SECTOR_NOT_FOUND,d0
+	bne.s	.skip10
+.bad_disk:
+	lea	txt_err_bad_disk,a0
+.skip10:
 	addi.w	#$10,text_row
 	bsr.w	print_window_text
 	move.w	error_number,d0
@@ -6753,9 +6778,11 @@ mediach_handler:			; $05e64
 mediach_result:			; $05e76
 	dc.l	0
 
-; etv_critic replacement: always returns error -13 (write protected)
+; etv_critic replacement: gives the error back to the caller, without the system's alert box.
+; In: 4(sp) = error number (word), 6(sp) = drive (word). Out: d0 = error number (long)
 critical_error_handler:			; $05e7a
-	move.l	#$fffffff3,d0
+	move.w	4(sp),d0
+	ext.l	d0
 	rts
 
 ; VBL: palette, start of the raster chain, song timing and the music player.
@@ -8717,11 +8744,18 @@ txt_err_not_a_tune:			; $0806e
 txt_err_disk_full:
 	dc.b	"OH NO! THE DISK IS FULL!!!",1,0
 
+txt_err_write:
+	dc.b	"OH NO! WRITE ERROR...",1,0
+
+txt_err_bad_disk:
+	dc.b	"THIS DISK IS BAD OR NOT FORMATTED!",1,0
+
 txt_error_no:			; $0808d
 	dc.b	"ERROR NO: -"
 
 txt_error_no_value:			; $08098
 	dc.b	"00",0,0
+	even
 
 exception_text_table:			; $0809c
 	dc.l	txt_exc_unknown
