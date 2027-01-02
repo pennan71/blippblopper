@@ -314,7 +314,8 @@ init_system:			; $0015a
 	bsr.w	write_microwire
 	move.w	#$446,d0
 	bsr.w	write_microwire
-	move.w	#$401,d0		; NOTE: value never sent, the bsr seems to be missing
+	move.w	#$401,d0		; mix the PSG with the DMA sound
+	bsr.w	write_microwire
 
 init_program:			; $001b6
 	move.l	#screen_backup_buffer,text_cursor_addr
@@ -1195,7 +1196,8 @@ restart_after_reset:			; $00d84
 	bsr.w	write_microwire
 	move.w	#$446,d0
 	bsr.w	write_microwire
-	move.w	#$401,d0
+	move.w	#$401,d0		; mix the PSG with the DMA sound
+	bsr.w	write_microwire
 .no_microwire:
 	bsr.w	init_screen
 	bsr.w	install_interrupts
