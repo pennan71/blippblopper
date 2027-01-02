@@ -8778,7 +8778,7 @@ txt_title_window:			; $084be
 	dc.b	"   VERSION 0.101    ",1,1
 	dc.b	"     WRITTEN BY     ",1
 	dc.b	"  NICLAS  PENNSKOG  ",1,1
-	dc.b	"    (C) 1991-2026   ",1
+	dc.b	"    (C) 1991-2027   ",1
 	dc.b	"     TKT/UNIT 17    ",0
 
 txt_buy_real_version:			; $08569
