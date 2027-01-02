@@ -262,7 +262,7 @@ These come from v0.89 and are also in `bliplib.s`:
 | [#15](https://github.com/pennan71/blippblopper/issues/15) | Not all pitch envelope offsets can be stored |
 | [#16](https://github.com/pennan71/blippblopper/issues/16) | Reads its pitch envelope from address 0 until the first sound |
 
-[#4](https://github.com/pennan71/blippblopper/issues/4) is fixed in `bliplib.s` but not in `tracker.s`. The `+28` entry and the problems in `playtun.s` have no issue yet.
+The `+28` entry and the problems in `playtun.s` have no issue yet.
 
 ### Unused code
 

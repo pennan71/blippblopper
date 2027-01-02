@@ -9952,7 +9952,8 @@ player_init:			; $36a64
 player_replay:			; $36af2
 	btst	#1,SHIFTER_SYNC.w
 	bne.s	player_replay_tick
-	addi.w	#$d555,$12989e.l	; BUG: absolute address left from when the player was assembled in memory
+	lea	player_60hz_counter(pc),a0
+	addi.w	#$d555,(a0)
 	bcs.s	player_replay_tick
 	rts
 
