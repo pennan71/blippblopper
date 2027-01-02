@@ -38,6 +38,11 @@ vasmm68k_mot -m68000 -Ftos -nosym -o bin\tracker.prg src\tracker.s
 
 See [blipplay.md](blipplay.md) for how to use it, how to build it and how it works.
 
+# bliplib
+`bliplib` is the replay routine that plays `.TUN` files. Use it to play tunes in your own programs, on an ST, STE, TT or Falcon. Tunes that use samples need DMA sound, which a plain ST does not have.
+
+See [bliplib.md](bliplib.md) for how to use it, how to build it and how it works.
+
 # Screenshots
 **Main Screen**
 
