@@ -1,5 +1,5 @@
 ;======================================================================
-; THE BLIPP BLOPPER v0.100 (demo version) - chip tune tracker for ST/STE
+; THE BLIPP BLOPPER v0.101 (demo version) - chip tune tracker for ST/STE
 ; (C) 1991 TKT/Unit 17, written by Niclas Pennskog
 ;
 ; Disassembled from v0.89 (BLIPP89C.PRG) after unpacking (LArc's PFX, LZ5).
@@ -8477,7 +8477,7 @@ txt_fx_param_label:			; $07ab7
 	dc.b	$11,$6b,"00",0,$c,"q$000000",0
 
 txt_version:			; $07ac6
-	dc.b	$1d,$02,"0.100",0
+	dc.b	$1d,$02,"0.101",0
 
 txt_machine_st:			; $07acd
 	dc.b	$24,$02,"ST ",0
@@ -8775,7 +8775,7 @@ txt_reg_pc:			; $084b5
 
 txt_title_window:			; $084be
 	dc.b	"-THE BLIPP BLOPPER!-",1
-	dc.b	"   VERSION 0.100    ",1,1
+	dc.b	"   VERSION 0.101    ",1,1
 	dc.b	"     WRITTEN BY     ",1
 	dc.b	"  NICLAS  PENNSKOG  ",1,1
 	dc.b	"    (C) 1991-2026   ",1
