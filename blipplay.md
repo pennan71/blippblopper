@@ -4,6 +4,7 @@ A GEM program that plays `.TUN` files from The Blipp Blopper.
 
 | | |
 |---|---|
+| Version | 0.101, shown in the window title (`txt_title` in the source) |
 | Source | `src/blipplay.s`, with the compiled bliplib (`bin\bliplib.bin`) built in |
 | Plays | `.TUN` files from v0.89 and later (version word `$0089`) |
 | Machine | Atari ST, STE, TT or Falcon, in all resolutions. Samples on channel 4 need DMA sound (not on a plain ST) |

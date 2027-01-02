@@ -1,5 +1,5 @@
 ;======================================================================
-; blipplay - GEM player for .TUN files from The Blipp Blopper
+; blipplay 0.101 - GEM player for .TUN files from The Blipp Blopper
 ;
 ; Uses the compiled replay routine (bin\bliplib.bin), like playtun.s does.
 ; Build it with build_bliplib.cmd first, then build_blipplay.cmd.
@@ -969,7 +969,7 @@ tune_state:
 	dc.w	TUNE_NONE
 
 txt_title:
-	dc.b	" blipplay ",0
+	dc.b	" Blipp Blopper Player 0.101 ",0
 txt_select:
 	dc.b	"Load a tune",0
 txt_tune:
