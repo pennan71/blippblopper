@@ -841,6 +841,8 @@ key_enter:			; $008ec
 	beq.w	close_exception_window
 	cmpi.w	#WIN_NOT_IMPLEMENTED,active_window
 	beq.w	close_window_to_sound_editor
+	cmpi.w	#WIN_SAVE_NOTE,active_window
+	beq.w	save_tune
 	bra.w	close_window
 
 ; KEYPAD 0: Cancel in the current window, or STOP on the main screen.
@@ -4625,6 +4627,7 @@ file_selector:			; $03d18
 .skip5:
 	dc.w	$a00a		; Line-A: hide mouse
 	bsr.w	wait_keys_released
+	bset	#7,key_scancode	; TOS got the release of the key that opened the selector
 	move.w	#0,-(sp)
 	move.l	screen_address,-(sp)
 	move.l	screen_address,-(sp)
