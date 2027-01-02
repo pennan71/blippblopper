@@ -972,7 +972,7 @@ install_interrupts:			; $00a9c
 	lea	VEC_RESERVED.w,a0
 	move.w	#$b,d0
 .loop:
-	move.l	#txt_err_unknown,(a0)+
+	move.l	#exc_unknown,(a0)+
 	dbra	d0,.loop
 	move.l	#exc_spurious,VEC_SPURIOUS.w
 	bsr.w	ikbd_mouse_on
@@ -1628,7 +1628,7 @@ exc_chk:			; $013dc
 
 exc_trapv:			; $013e8
 	move.w	#7,error_number
-	bra.s	show_exception
+	bra.w	show_exception
 
 exc_privilege:			; $013f2
 	move.w	#8,error_number
@@ -1638,12 +1638,16 @@ exc_trace:			; $013fc
 	move.w	#9,error_number
 	bra.s	show_exception
 
-unused_exception_unknown:			; $01406
+; Vectors $30-$5C. One of them ($3C) is an interrupt, so let the VBL and the
+; keyboard through again. Otherwise the crash window could not be closed.
+exc_unknown:			; $01406
+	move.w	#$2300,sr
 	move.w	#0,error_number
 	bra.s	show_exception
 
 exc_spurious:			; $01410
-	move.w	#$18,error_number
+	move.w	#$2300,sr		; see exc_unknown
+	move.w	#$13,error_number	; the last text in exception_text_table
 	bra.s	show_exception
 
 crash_registers:			; $0141a
@@ -8526,7 +8530,6 @@ sound_names:			; $07d02
 txt_error_header:			; $07f66
 	dc.b	"           ---> ERROR!!! <---",0
 
-; NOTE: init also installs this text address as vectors $30-$5C, probably by mistake.
 txt_err_unknown:			; $07f84
 	dc.b	"SHIT! WHAT IN THE WORLD WENT WRONG?",1,0
 	dc.b	"SOMETHING CERTAINLY WENT DEADLY WRONG!",1,0
