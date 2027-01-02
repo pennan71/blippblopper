@@ -1675,25 +1675,72 @@ crash_is_bus_error:			; $0146c
 	dc.w	0
 
 ; Common crash handler: shows the exception and all registers in a window.
+;
+; A 68000 puts SR and PC on the stack, and four more words before them on a bus or
+; address error. Later processors (longframe is set) always begin with SR and PC,
+; then a format word, and put the details of a bus or address error after that.
 show_exception:			; $0146e
 	movem.l	d0-d7/a0-a7,crash_registers
 	move.w	#$777,PALETTE_0.w
 	tst.w	longframe.w
-	beq.s	.skip1
-	addq.l	#2,sp
-.skip1:
+	bne.s	.long_frame
 	tst.b	crash_is_bus_error
 	beq.s	.skip2
 	move.w	(sp)+,crash_access_info
 	move.l	(sp)+,crash_access_address
 	move.w	(sp)+,crash_instruction
-	move.w	(sp)+,crash_sr
-	move.l	(sp)+,crash_pc
-	bra.s	.skip3
 .skip2:
 	move.w	(sp)+,crash_sr
 	move.l	(sp)+,crash_pc
+	bra.w	.skip3
+.long_frame:
+	move.w	(sp),crash_sr
+	move.l	2(sp),crash_pc
+	tst.b	crash_is_bus_error
+	beq.w	.skip3
+	move.w	#$10,crash_access_info	; bit 4 = reading, as on a 68000
+	move.b	6(sp),d0		; the frame format is in the top four bits
+	andi.b	#$f0,d0
+	cmpi.b	#$80,d0
+	beq.s	.frame_68010
+	cmpi.b	#$a0,d0
+	beq.s	.frame_68030
+	cmpi.b	#$b0,d0
+	beq.s	.frame_68030
+	sf	crash_is_bus_error	; unknown frame (68040, 68060): show no address
+	bra.s	.skip3
+.frame_68010:
+	move.l	$a(sp),crash_access_address
+	btst	#0,8(sp)		; set = reading
+	bne.s	.skip3
+	clr.w	crash_access_info
+	bra.s	.skip3
+.frame_68030:				; the 68020 has the same frames
+	move.l	$10(sp),crash_access_address
+	move.w	$a(sp),d1		; special status word
+	btst	#8,d1			; set = the fault was on data
+	beq.s	.instruction_fetch
+	btst	#6,d1			; set = reading
+	bne.s	.skip3
+	clr.w	crash_access_info
+	bra.s	.skip3
+.instruction_fetch:			; the address depends on the pipe stage, B or C
+	move.w	d1,d2
+	andi.w	#$f000,d2
+	beq.s	.skip3			; no stage given
+	move.l	2(sp),d2
+	addq.l	#4,d2			; short frame: stage B is at PC+4
+	cmpi.b	#$a0,d0
+	beq.s	.stage_b
+	move.l	$24(sp),d2
+.stage_b:
+	andi.w	#$a000,d1
+	beq.s	.store_address
+	subq.l	#2,d2			; stage C is the word before
+.store_address:
+	move.l	d2,crash_access_address
 .skip3:
+	lea	screen_line_offsets,sp	; drop the frame, whatever its size
 	move.l	usp,a0
 	move.l	a0,crash_usp
 	move.b	#PLAY_STOPPED,play_mode
