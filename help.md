@@ -6,7 +6,7 @@ This is the demo version. It has three PSG chip channels, plus a fourth channel 
 
 The text is based on the help windows in the program. Text marked **[code]** is not in the built-in help and comes from reading the source code. It has not been tested in the running program.
 
-The program needs low or medium resolution at start and does not work in high resolution.
+On an ST or STE, the program needs low or medium resolution at start and does not work in high resolution. On a TT or Falcon with a colour or VGA monitor, it can be started in any resolution. It switches to ST low by itself and goes back to the previous resolution at exit, and while the file selector is open. It does not work on a monochrome monitor.
 
 ## Contents
 

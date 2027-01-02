@@ -163,6 +163,10 @@ MACHINE_STE	equ	1
 MACHINE_TT	equ	2
 MACHINE_FALCON	equ	3
 
+; --- Screen modes ---
+TT_HIGH_RES	equ	6	; Getrez: 1280x960, TT mono monitor
+FALCON_MODE	equ	3	; Setscreen: use the Falcon mode in the extra parameter
+
 ; --- Sizes ---
 TUNE_FILE_SIZE	equ	$a8e0
 PATTERN_SIZE	equ	$340
@@ -206,14 +210,14 @@ startup:			; $0002c
 	move.l	d0,saved_supervisor_stack
 	move.l	#screen_line_offsets,sp
 	cmpi.l	#0,p_cookies.w
-	beq.s	detect_machine_by_rom
+	beq.w	detect_machine_by_rom
 	move.l	p_cookies.l,a0
 	move.w	#$31,d0
 
 ; Look for the _MCH cookie. The list ends with an entry whose name is 0.
 find_mch_cookie:			; $00082
 	move.l	(a0)+,d1
-	beq.s	detect_machine_by_rom
+	beq.w	detect_machine_by_rom
 	cmpi.l	#$5f4d4348,d1	; "_MCH"
 	beq.s	check_mch_value
 	addq.l	#4,a0
@@ -226,7 +230,7 @@ find_mch_cookie:			; $00082
 ; The top two bits of FALCON_MONITOR: 0 = mono, 1 = RGB, 2 = VGA, 3 = TV.
 check_mch_value:			; $00092
 	move.w	(a0),d0
-	beq.s	machine_is_st
+	beq.w	machine_is_st
 	cmpi.w	#MACHINE_FALCON,d0
 	blo.s	.set_type
 	move.w	#1,player_psg_loop
@@ -234,6 +238,7 @@ check_mch_value:			; $00092
 	bhi.s	machine_is_st
 	move.b	FALCON_MONITOR.w,d1
 	andi.b	#$c0,d1
+	beq.w	show_no_high_res	; the colour modes need a colour monitor
 	cmpi.b	#$80,d1
 	bne.s	.set_type
 	move.w	#1,player_always_60hz
@@ -241,8 +246,14 @@ check_mch_value:			; $00092
 	move.b	d0,machine_type
 	move.l	#ste_raster_bars,first_raster_bar_handler
 	cmpi.w	#MACHINE_TT,d0
-	bne.s	check_resolution
+	blo.s	check_resolution
+	bhi.w	init_system		; Falcon with a colour monitor: any mode will do
 	move.w	#1,player_always_60hz
+	move.w	#4,-(sp)
+	trap	#$e		; XBIOS Getrez
+	addq.l	#2,sp
+	cmpi.b	#TT_HIGH_RES,d0		; the only mode of the TT mono monitor
+	beq.s	show_no_high_res
 	bra.w	init_system
 
 ; No _MCH cookie: a ROM at $FCxxxx means a plain ST, otherwise assume an STE.
@@ -258,12 +269,16 @@ machine_is_st:			; $000cc
 	move.b	#MACHINE_ST,machine_type
 	move.l	#st_raster_bar_1,first_raster_bar_handler
 
+; ST, STE and clones: high resolution means a mono monitor. A TT or Falcon with a
+; colour monitor can be in any resolution, init_screen switches to ST low.
 check_resolution:			; $000de
 	move.w	#4,-(sp)
 	trap	#$e		; XBIOS Getrez
 	addq.l	#2,sp
 	cmp.b	#2,d0
 	bne.w	init_system
+
+show_no_high_res:
 	pea	txt_no_high_res
 	move.w	#9,-(sp)
 	trap	#1		; GEMDOS Cconws
@@ -280,6 +295,7 @@ txt_no_high_res:			; $00108
 
 ; Save the palette, black out the screen, force 50 Hz and set up the STE sound mixer.
 init_system:			; $0015a
+	bsr.w	save_extended_mode	; before the colours are changed
 	movem.l	PALETTE_0.w,d0-d7
 	movem.l	d0-d7,saved_palette
 	movem.l	black_palette,d0-d7
@@ -386,19 +402,12 @@ main_loop_end:			; $002e0
 quit_program:			; $002e4
 quit_program_again:			; $002f2
 	bsr.w	restore_system_state
-	movem.l	saved_palette,d0-d7
-	movem.l	d0-d7,PALETTE_0.w
 	move.l	#0,resvalid.w
 	move.l	#$8080000,PSG_SELECT.w
 	move.l	#$9090000,PSG_SELECT.w
 	move.l	#$a0a0000,PSG_SELECT.w
+	bsr.w	restore_screen
 	dc.w	$a009		; Line-A: show mouse
-	move.w	saved_resolution,-(sp)
-	move.l	saved_physbase,-(sp)
-	move.l	saved_logbase,-(sp)
-	move.w	#5,-(sp)
-	trap	#$e		; XBIOS Setscreen
-	adda.l	#$c,sp
 
 leave_to_desktop:			; $00344
 	move.l	saved_supervisor_stack,-(sp)
@@ -3350,6 +3359,12 @@ init_screen:			; $02cd0
 	dc.w	$a00a		; Line-A: hide mouse
 	move.l	saved_physbase,a0
 	suba.l	#$2000,a0
+	move.l	phystop.w,d0		; a small Falcon mode has its screen too near the
+	subi.l	#$a000,d0		; end of the memory for ours
+	cmp.l	a0,d0
+	bhs.s	.fits
+	move.l	d0,a0
+.fits:
 	move.l	a0,screen_address
 	move.w	#0,-(sp)
 	move.l	a0,-(sp)
@@ -3369,6 +3384,99 @@ init_screen:			; $02cd0
 	move.w	#5,-(sp)
 	trap	#$e		; XBIOS Setscreen
 	adda.l	#$c,sp
+	rts
+
+; Save what Getrez and the 16 ST colours do not tell: the shift mode and the 256
+; colours on a TT, the video mode and its colours on a Falcon.
+save_extended_mode:
+	cmpi.b	#MACHINE_TT,machine_type
+	blo.s	.exit
+	bhi.s	.falcon
+	move.w	#$51,-(sp)
+	trap	#$e		; XBIOS EgetShift
+	addq.l	#2,sp
+	move.w	d0,saved_extended_mode
+	move.w	#$55,d0		; XBIOS EgetPalette
+	bra.s	tt_palette_call
+.falcon:
+	move.w	#-1,-(sp)
+	move.w	#$58,-(sp)
+	trap	#$e		; XBIOS VsetMode (read only)
+	addq.l	#4,sp
+	move.w	d0,saved_extended_mode
+	move.w	#$5e,d0		; XBIOS VgetRGB
+	bra.s	falcon_palette_call
+.exit:
+	rts
+
+; Read or set all 256 TT colours. In: d0 = XBIOS function number
+tt_palette_call:
+	pea	saved_extended_palette
+	move.w	#256,-(sp)
+	move.w	#0,-(sp)
+	move.w	d0,-(sp)
+	trap	#$e
+	lea	10(sp),sp
+	rts
+
+; Read or set the colours of the saved Falcon mode, which must be the current mode.
+; The low three bits of the mode give the colours: 2, 4, 16, 256, and 4 = true
+; colour, which has no palette. In: d0 = XBIOS function number
+falcon_palette_call:
+	move.w	saved_extended_mode,d1
+	andi.w	#7,d1
+	cmpi.w	#4,d1
+	bhs.s	.exit
+	add.w	d1,d1
+	lea	.colours,a0
+	pea	saved_extended_palette
+	move.w	0(a0,d1.w),-(sp)
+	move.w	#0,-(sp)
+	move.w	d0,-(sp)
+	trap	#$e
+	lea	10(sp),sp
+.exit:
+	rts
+.colours:
+	dc.w	2,4,16,256
+
+; Go back to the screen mode, screen addresses and colours from before the start.
+; TOS must own the VBL interrupt. It sets the Falcon colours there.
+restore_screen:
+	cmpi.b	#MACHINE_FALCON,machine_type
+	beq.s	.falcon
+	move.w	saved_resolution,-(sp)
+	move.l	saved_physbase,-(sp)
+	move.l	saved_logbase,-(sp)
+	move.w	#5,-(sp)
+	trap	#$e		; XBIOS Setscreen
+	adda.l	#$c,sp
+	movem.l	saved_palette,d0-d7
+	movem.l	d0-d7,PALETTE_0.w
+	cmpi.b	#MACHINE_TT,machine_type
+	bne.s	.exit
+	move.w	saved_extended_mode,-(sp)
+	move.w	#$50,-(sp)
+	trap	#$e		; XBIOS EsetShift
+	addq.l	#4,sp
+	move.w	#$54,d0		; XBIOS EsetPalette
+	bra.w	tt_palette_call
+.falcon:
+	move.w	saved_extended_mode,-(sp)
+	move.w	#FALCON_MODE,-(sp)
+	move.l	saved_physbase,-(sp)
+	move.l	saved_logbase,-(sp)
+	move.w	#5,-(sp)
+	trap	#$e		; XBIOS Setscreen
+	lea	14(sp),sp
+	move.w	#$5d,d0		; XBIOS VsetRGB
+	bsr.w	falcon_palette_call
+	move.w	#$25,-(sp)
+	trap	#$e		; XBIOS Vsync, the colours are set now
+	addq.l	#2,sp
+	movem.l	saved_palette,d0-d7
+	movem.l	d0-d7,PALETTE_0.w
+.exit:
 	rts
 
 draw_all_values:			; $02d5a
@@ -4449,14 +4557,7 @@ file_selector:			; $03d18
 .loop1:
 	move.l	(a0)+,(a1)+
 	dbra	d0,.loop1
-	move.w	saved_resolution,-(sp)
-	move.l	saved_physbase,-(sp)
-	move.l	saved_logbase,-(sp)
-	move.w	#5,-(sp)
-	trap	#$e		; XBIOS Setscreen
-	adda.l	#$c,sp
-	movem.l	saved_palette,d0-d7
-	movem.l	d0-d7,PALETTE_0.w
+	bsr.w	restore_screen
 	dc.w	$a009		; Line-A: show mouse
 	bsr.w	get_current_path
 	lea	file_path,a0
@@ -9027,6 +9128,10 @@ saved_timer_b_vector:			; $09f96
 saved_resolution:			; $09f9a
 	dc.w	0
 
+; TT: the shift mode from EgetShift. Falcon: the mode from VsetMode.
+saved_extended_mode:
+	dc.w	0
+
 saved_physbase:			; $09f9c
 	dc.l	0
 
@@ -9059,6 +9164,10 @@ saved_supervisor_stack:			; $0a016
 
 saved_palette:			; $0a01a
 	dcb.b	32,0
+
+; TT: 256 words. Falcon: up to 256 longs.
+saved_extended_palette:
+	dcb.b	1024,0
 
 black_palette:			; $0a03a
 	dcb.b	32,0
