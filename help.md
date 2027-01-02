@@ -1,4 +1,4 @@
-# The Blipp Blopper v0.100 - Help
+# The Blipp Blopper v0.101 - Help
 
 Chip tune tracker for Atari ST and STE. Written by Niclas Pennskog, (C) 1991 TKT/Unit 17.
 
