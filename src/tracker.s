@@ -1646,7 +1646,8 @@ exc_unknown:			; $01406
 	bra.s	show_exception
 
 exc_spurious:			; $01410
-	move.w	#$18,error_number
+	move.w	#$2300,sr		; see exc_unknown
+	move.w	#$13,error_number	; the last text in exception_text_table
 	bra.s	show_exception
 
 crash_registers:			; $0141a
