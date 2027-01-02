@@ -4236,26 +4236,31 @@ btn_load:			; $03814
 	tst.l	d0
 	bmi.w	show_disk_error
 	move.l	#4,d0
-	lea	song_data,a0
+	lea	load_buffer,a0
 	bsr.w	file_read
 	tst.l	d0
-	bmi.w	show_disk_error
-	cmpi.l	#$456c6f66,song_data	; "Elof" = .TUN file
+	bmi.w	close_and_show_error
+	cmpi.l	#$456c6f66,load_buffer	; "Elof" = .TUN file
 	beq.s	.skip1
-	move.l	#$456c6f66,song_data	; "Elof" = .TUN file
 	move.l	#$ffffffb0,d0
-	bra.w	show_disk_error
+	bra.w	close_and_show_error
 .skip1:
 	move.l	#TUNE_FILE_SIZE-4,d0
-	lea	song_data+4,a0
+	lea	load_buffer+4,a0
 	bsr.w	file_read
 	tst.l	d0
-	bmi.w	show_disk_error
+	bmi.w	close_and_show_error
 	cmpi.l	#TUNE_FILE_SIZE-4,d0
 	bne.w	load_too_short
 	bsr.w	file_close
 	tst.l	d0
 	bmi.w	show_disk_error
+	lea	load_buffer,a0		; all of it was read: now replace the tune
+	lea	song_data,a1
+	move.w	#TUNE_FILE_SIZE/4-1,d0
+.copy:
+	move.l	(a0)+,(a1)+
+	dbra	d0,.copy
 	move.b	#0,disk_busy
 .repeat:
 	tst.b	vbl_flag
@@ -4290,8 +4295,13 @@ load_done:			; $03908
 
 ; Fread gives fewer bytes than asked for, and no error, when the file ends too early.
 load_too_short:
-	bsr.w	file_close
 	move.l	#ERR_READ_FAULT,d0
+
+; An error while a file is open: close it, or its handle is lost. In: d0 = negative error code
+close_and_show_error:
+	move.l	d0,-(sp)
+	bsr.w	file_close
+	move.l	(sp)+,d0
 	bra.w	show_disk_error
 
 ; The cheat sequence was typed: allow saving. See cheat_key_sequence.
@@ -4323,7 +4333,7 @@ save_tune:			; $03936
 	lea	song_data,a0
 	bsr.w	file_write
 	tst.l	d0
-	bmi.w	show_disk_error
+	bmi.w	close_and_show_error
 	cmpi.l	#TUNE_FILE_SIZE,d0
 	bne.w	save_disk_full
 	bsr.w	file_close
@@ -4361,9 +4371,8 @@ save_done:			; $039f6
 
 ; Fwrite gives fewer bytes than asked for, and no error, when the disk is full.
 save_disk_full:
-	bsr.w	file_close
 	move.l	#ERR_DISK_FULL,d0
-	bra.w	show_disk_error
+	bra.w	close_and_show_error
 
 ; Check that the tune fits before file_create empties the old file. An old file with the
 ; same name gives its clusters back, so they count as free.
@@ -9633,6 +9642,10 @@ window_width:			; $0bae2
 window_height:			; $0bae4
 	dc.w	0
 
+; A tune is loaded here first, so that a read error can not destroy the tune in memory.
+; It fills the three buffers below (43,394 bytes), so keep them together. None of them
+; holds anything needed during a load: no window, quit window or text edit is open then.
+load_buffer:
 screen_backup_buffer:			; $0bae6
 	dcb.b	32000,0
 

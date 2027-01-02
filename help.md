@@ -265,6 +265,7 @@ Tunes are saved as `.TUN` files. The program shows this note when you save:
 
 - Press `Enter` or click OK to continue to the file selector. **[code]**
 - Files without the right header are refused with "This is no .TUN file". **[code]**
+- If a file can not be loaded, the tune in memory is kept. **[code]**
 - `LOAD` replaces the whole tune, including sounds and samples. Sound and sample **names** are not stored in the file. **[code]**
 
 ## Not finished in this version
