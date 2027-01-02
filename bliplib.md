@@ -97,7 +97,7 @@ Remove bliplib from the queue first, then turn off the sound yourself. The entry
 	move.b	#0,$ffff8901.w		; stop the sample, STE only
 ```
 
-Leave out the last line on a plain ST, where that register does not exist.
+Leave out the last line on a plain ST, where that register does not exist. `playtun.s` checks for DMA sound first, see its `stop_sound` routine.
 
 ### Play from the beginning
 
@@ -158,25 +158,16 @@ Despite its purpose, this entry does not silence anything. It clears three volum
 | 3 | `move.l #muzak+16,$4d2` | Adds bliplib to the VBL queue |
 | 4 | GEMDOS `$07` (`Crawcin`) | Waits for a key |
 | 5 | `move.l #0,$4d2` | Removes bliplib from the queue |
-| 6 | `trap #1` with `save_sp` | Meant to return to user mode, see below |
-| 7 | GEMDOS `$00` (`Pterm0`) | Ends the program |
+| 6 | `bsr stop_sound` | Turns off the three chip voices, and the sample if the `_SND` cookie says there is DMA sound |
+| 7 | GEMDOS `$20` (`Super`) with `save_sp` | Returns to user mode |
+| 8 | GEMDOS `$00` (`Pterm0`) | Ends the program |
 
 To play another tune, change the second `incbin`. The tune must have version word `$0089`.
 
-### Things to fix in the example
+### Things to know about the example
 
-1. **It never returns to user mode.** Step 6 pushes `clr.l -(a7)` where it should push the function number `$20`. GEMDOS reads function number 0, which is `Pterm0`, so the program ends there, still in supervisor mode, and step 7 is never reached **[tested]**. The fix is one line:
-
-   ```
-   	move.l	save_sp,-(a7)
-   	move.w	#$20,-(a7)		; was: clr.l -(a7)
-   	trap	#1
-   	addq.l	#6,a7
-   ```
-
-2. **The last notes can keep sounding after it quits.** The sound chip is not silenced. Add the [stop code](#stop) after step 5.
-3. **It needs an STE.** `elof_mix.tun` uses samples, and neither the program nor bliplib checks the machine.
-4. **It takes the VBL slot without checking** whether another program already uses `$4D2`.
+1. **It needs an STE.** `elof_mix.tun` uses samples, and neither the program nor bliplib checks the machine.
+2. **It takes the VBL slot without checking** whether another program already uses `$4D2`.
 
 ## How bliplib works
 
@@ -262,7 +253,7 @@ These come from v0.89 and are also in `bliplib.s`:
 | [#15](https://github.com/pennan71/blippblopper/issues/15) | Not all pitch envelope offsets can be stored |
 | [#16](https://github.com/pennan71/blippblopper/issues/16) | Reads its pitch envelope from address 0 until the first sound |
 
-The `+28` entry and the problems in `playtun.s` have no issue yet.
+The `+28` entry has no issue yet.
 
 ### Unused code
 
@@ -273,6 +264,6 @@ The `+28` entry and the problems in `playtun.s` have no issue yet.
 
 - **bliplib** was run in a 68000 emulator with `elof.tun` and `elof_mix.tun`, 4,000 VBLs each at 50 and 60 Hz, and at two memory addresses. This was before the Falcon support was added.
 - **The Falcon support** was tested in Hatari with EmuTOS as ST, STE, TT and Falcon, with a build made with GNU as. On ST, STE and TT bliplib writes the same values to the sound chip as before, VBL by VBL. The Falcon was run with an RGB and a VGA monitor. The tempo on the TT and on VGA was checked by counting skipped VBLs, not by ear.
-- **`playtun.s`** was assembled with GNU as and run with a simple stand-in for GEMDOS, to see which calls it makes. It was not run under TOS.
+- **`playtun.s`** was assembled with GNU as and run in Hatari with EmuTOS as ST, STE, TT and Falcon, to check that the sound stops and that it returns to user mode when it quits. The ST run used `demo_st.tun`, which has no samples.
 - **CPU time** is the emulator's cycle count from before the Falcon support, plus the 74 cycles it adds on an ST. It leaves out the ST's memory wait states, so real hardware is slightly slower.
 - **Not tested here:** the vasm build scripts, sound by ear, and real hardware.
